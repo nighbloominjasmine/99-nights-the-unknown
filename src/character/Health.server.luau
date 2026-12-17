@@ -1,0 +1,4 @@
+-- Intentionally empty.
+-- A script named "Health" in StarterCharacterScripts replaces Roblox's default
+-- health regeneration. SurvivalService owns regeneration on the server so that
+-- hunger and warmth decide whether a player heals.

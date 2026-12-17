@@ -1,0 +1,403 @@
+--!strict
+-- MonsterController: turns the server's invisible monster roots
+-- (Workspace.Monsters) into something to be afraid of.
+--
+-- The server owns position, health and every decision. This controller only
+-- builds each monster's model locally (MonsterModels), glides it toward the
+-- root (which the server moves at 10 Hz), animates it, telegraphs attacks,
+-- and adds fear: camera shake, a cold colour grade and a heartbeat when
+-- something is hunting *you*. It also shows a health bar for the King, and
+-- for any monster you are fighting, and voices each monster (breathing,
+-- skittering, whispers, screams on spotting you, the King's footsteps).
+
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local MonsterTypes = require(Shared.MonsterTypes)
+
+local Audio = require(script.Parent.Parent.Audio)
+local Effects = require(script.Parent.Parent.Effects)
+local MonsterModels = require(script.Parent.Parent.MonsterModels)
+local UI = require(script.Parent.Parent.UI)
+
+local MonsterController = {}
+
+local player = Players.LocalPlayer
+
+type Visual = {
+	root: BasePart,
+	rig: MonsterModels.Rig,
+	cf: CFrame,
+	lastHealth: number,
+	flashUntil: number,
+	fade: number, -- 0 = solid, 1 = gone
+	shown: number, -- the fade last written to the parts (-1 = never)
+	animAccum: number, -- time since the rig was last posed
+	baseTransparency: { [BasePart]: number },
+	lastHitByMe: number,
+	voice: Audio.Loop,
+	state: string,
+	revealed: boolean,
+	nextShout: number,
+	nextStep: number,
+}
+
+local visuals: { [BasePart]: Visual } = {}
+local visualFolder: Folder
+local grade: ColorCorrectionEffect
+local heartbeat: Audio.Loop
+local fear = 0
+local bossNear = false
+
+local bossGui: ScreenGui
+local bossFrame: Frame
+local bossFill: Frame
+local bossName: TextLabel
+
+local ANIMATE_DISTANCE = 300
+local LOD_NEAR = 140
+local ATTACK_WINDUPS: { [string]: number } = { Slam = 1.4, Summon = 1.2, Charge = 0.8 }
+local HUNTING: { [string]: boolean } = { Chase = true, Windup = true, Charge = true, Smash = false, Stalk = true }
+
+-- Sound per kind: a constant voice, and a shout when it starts chasing.
+local VOICE: { [string]: string } = { Watcher = "WatcherBreath", Crawler = "CrawlerSkitter", Mimic = "MimicWhisper" }
+local SHOUT: { [string]: string } = { Watcher = "WatcherScream", Crawler = "CrawlerScreech", King = "KingRoar", Mimic = "MimicReveal" }
+local SHOUT_COOLDOWN = 7
+local KING_STEP_SECONDS = 0.9
+
+local function attrNumber(inst: Instance, name: string, default: number): number
+	local v = inst:GetAttribute(name)
+	return if typeof(v) == "number" then v else default
+end
+
+local function attrString(inst: Instance, name: string, default: string): string
+	local v = inst:GetAttribute(name)
+	return if typeof(v) == "string" then v else default
+end
+
+-- Writes part transparency only when it visibly changed: a monster has a few
+-- dozen parts, and rewriting all of them every frame for every monster adds up.
+local function applyTransparency(v: Visual, hidden: boolean)
+	local extra = if hidden then 1 else v.fade
+	if extra < 0.005 then
+		extra = 0
+	elseif extra > 0.995 then
+		extra = 1
+	end
+	if math.abs(extra - v.shown) < 0.01 then
+		return
+	end
+	v.shown = extra
+	for part, base in v.baseTransparency do
+		part.Transparency = base + (1 - base) * extra
+	end
+end
+
+local function add(root: Instance)
+	if not root:IsA("BasePart") or visuals[root] then
+		return
+	end
+	local kind = attrString(root, "Kind", "Watcher")
+	local rig = MonsterModels.build(kind, attrNumber(root, "Scale", 1))
+	local base: { [BasePart]: number } = {}
+	for _, d in rig.model:GetDescendants() do
+		if d:IsA("BasePart") then
+			base[d] = d.Transparency
+		end
+	end
+	rig.model.Parent = visualFolder
+	local v: Visual = {
+		root = root,
+		rig = rig,
+		cf = root.CFrame,
+		lastHealth = attrNumber(root, "Health", 1),
+		flashUntil = 0,
+		fade = 1, -- fades in
+		shown = -1,
+		animAccum = 1, -- pose on the first frame
+		baseTransparency = base,
+		lastHitByMe = 0,
+		voice = Audio.loop(VOICE[kind] or "", root),
+		state = attrString(root, "State", "Wander"),
+		revealed = root:GetAttribute("Revealed") ~= false,
+		nextShout = 0,
+		nextStep = 0,
+	}
+	visuals[root] = v
+	applyTransparency(v, false)
+end
+
+local function removeVisual(root: Instance)
+	local v = visuals[root :: BasePart]
+	if v then
+		v.voice:stop()
+		v.rig.model:Destroy()
+		visuals[root :: BasePart] = nil
+	end
+end
+
+-- Called by GatherController when the local player swings at a monster, so
+-- that monster's health bar appears.
+function MonsterController.noteHit(root: BasePart)
+	local v = visuals[root]
+	if v then
+		v.lastHitByMe = os.clock()
+	end
+end
+
+-- For the music director: how hunted am I (0..1), and is the King close?
+function MonsterController.threat(): (number, boolean)
+	return fear, bossNear
+end
+
+function MonsterController.modelOf(root: BasePart): Model?
+	local v = visuals[root]
+	return if v then v.rig.model else nil
+end
+
+-- For attack targeting: every visible, living monster root.
+function MonsterController.targets(): { BasePart }
+	local list = {}
+	for root, v in visuals do
+		local state = attrString(root, "State", "")
+		local hidden = root:GetAttribute("Revealed") == false
+		if not hidden and state ~= "Dying" and state ~= "Leaving" and v.fade < 0.5 then
+			table.insert(list, root)
+		end
+	end
+	return list
+end
+
+local function windupProgress(root: BasePart, kind: string): number
+	local at = attrNumber(root, "AttackAt", 0)
+	if at <= 0 then
+		return 0
+	end
+	local attackKind = attrString(root, "AttackKind", "")
+	local def = MonsterTypes.byId[kind]
+	local total = ATTACK_WINDUPS[attackKind] or (if def then def.windup else 0.6)
+	local left = at - Workspace:GetServerTimeNow()
+	if left < -0.25 then
+		return 0
+	end
+	return math.clamp(1 - left / total, 0, 1)
+end
+
+local function buildBossBar()
+	bossGui = UI.make("ScreenGui", {
+		Name = "MonsterHealth",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 5,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	UI.autoScale(bossGui)
+	bossFrame = UI.make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 92),
+		Size = UDim2.fromOffset(440, 34),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = bossGui,
+	})
+	bossName = UI.label({
+		Size = UDim2.new(1, 0, 0, 18),
+		Text = "",
+		FontFace = UI.Fonts.title,
+		TextSize = 16,
+		TextColor3 = Color3.fromRGB(235, 200, 190),
+		TextStrokeTransparency = 0.4,
+		Parent = bossFrame,
+	})
+	local track = UI.make("Frame", {
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 10),
+		BackgroundColor3 = Color3.fromRGB(20, 10, 10),
+		BackgroundTransparency = 0.2,
+		Parent = bossFrame,
+	}, { UI.corner(5) })
+	bossFill = UI.make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(190, 40, 40),
+		Parent = track,
+	}, { UI.corner(5) })
+end
+
+local function updateBossBar(focus: Visual?)
+	if not focus then
+		bossFrame.Visible = false
+		return
+	end
+	local root = focus.root
+	local health = attrNumber(root, "Health", 0)
+	local max = math.max(1, attrNumber(root, "MaxHealth", 1))
+	bossName.Text = attrString(root, "DisplayName", "")
+	bossFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
+	local stagger = attrString(root, "State", "") == "Stagger"
+	bossFill.BackgroundColor3 = if stagger then Color3.fromRGB(240, 200, 90) else Color3.fromRGB(190, 40, 40)
+	bossFrame.Visible = true
+end
+
+local function step(dt: number)
+	local camera = Workspace.CurrentCamera
+	local character = player.Character
+	local myRoot = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local myPos = if myRoot then myRoot.Position else (if camera then camera.CFrame.Position else Vector3.zero)
+	local now = os.clock()
+	local t = Workspace:GetServerTimeNow()
+	local bloodMoon = Workspace:GetAttribute("ActiveEvent") == "BLOOD_MOON"
+	local hunted = 0
+	local focus: Visual? = nil
+	local focusDist = math.huge
+
+	for root, v in visuals do
+		if not root.Parent then
+			removeVisual(root)
+			continue
+		end
+		local kind = v.rig.kind
+		local state = attrString(root, "State", "Wander")
+		local distance = (root.Position - myPos).Magnitude
+
+		-- Glide toward the server position; snap if it jumped (spawn, charge).
+		local target = root.CFrame
+		if (target.Position - v.cf.Position).Magnitude > 40 then
+			v.cf = target
+		else
+			v.cf = v.cf:Lerp(target, 1 - math.exp(-dt * 12))
+		end
+
+		-- Fade in on arrival; fade out when leaving.
+		local leaving = state == "Leaving"
+		local goal = if leaving then 1 else 0
+		v.fade += (goal - v.fade) * math.min(1, dt * (if leaving then 1.6 else 2.5))
+		local hidden = root:GetAttribute("Revealed") == false -- an unrevealed Mimic is only a voice
+		-- Rigs are only posed within ANIMATE_DISTANCE, so beyond it they are
+		-- hidden; otherwise an unposed rig would show at the world origin
+		-- (the camp). It is lost in the fog at that range anyway.
+		local far = distance >= ANIMATE_DISTANCE
+		applyTransparency(v, hidden or far)
+
+		-- Sound: state changes, the constant voice, the King's footsteps.
+		local speed = attrNumber(root, "Speed", 0)
+		if state ~= v.state then
+			local was = v.state
+			v.state = state
+			if state == "Chase" and was ~= "Windup" and now >= v.nextShout and not hidden then
+				v.nextShout = now + SHOUT_COOLDOWN
+				Audio.play(SHOUT[kind] or "", root)
+			elseif state == "Windup" then
+				local attack = attrString(root, "AttackKind", "")
+				Audio.play(if attack == "Slam" or attack == "Summon" then "KingRoar" else "Windup", root)
+			elseif state == "Dying" then
+				Audio.play("MonsterDeath", root.Position)
+				Effects.burst("smoke", root.Position, nil, attrNumber(root, "Scale", 1))
+			elseif state == "Leaving" then
+				Effects.burst("smoke", root.Position, nil, attrNumber(root, "Scale", 1) * 0.7)
+			end
+		end
+		if v.revealed == false and not hidden then
+			Audio.play("MimicReveal", root)
+			Effects.burst("smoke", root.Position, nil, 0.6)
+			v.nextShout = now + SHOUT_COOLDOWN
+		end
+		v.revealed = not hidden
+		local quiet = state == "Dying" or state == "Leaving"
+		if kind == "Mimic" then
+			v.voice:setVolume(if hidden and not quiet then 1 else 0)
+		elseif kind == "Crawler" then
+			v.voice:setVolume(if quiet then 0 else math.clamp(speed / 14, 0.15, 1))
+			v.voice:setSpeed(0.85 + math.clamp(speed / 30, 0, 0.6))
+		else
+			v.voice:setVolume(if quiet then 0 else 1)
+		end
+		if kind == "King" and speed > 1 and not quiet and now >= v.nextStep then
+			v.nextStep = now + KING_STEP_SECONDS * (if state == "Charge" then 0.55 else 1)
+			Audio.play("KingStep", root.Position)
+			if distance < 120 then
+				Effects.shake(0.25 * (1 - distance / 120), 0.3)
+			end
+		end
+
+		-- Hit flash.
+		local health = attrNumber(root, "Health", 0)
+		if health < v.lastHealth then
+			v.flashUntil = now + 0.12
+		end
+		v.lastHealth = health
+
+		local eyeColor = if now < v.flashUntil
+			then Color3.new(1, 1, 1)
+			elseif bloodMoon or state == "Chase" or state == "Windup" or state == "Charge" then Color3.fromRGB(255, 40, 30)
+			elseif kind == "Watcher" then Color3.fromRGB(235, 240, 255)
+			else Color3.fromRGB(255, 190, 90)
+		MonsterModels.setEyeColor(v.rig, eyeColor)
+
+		-- LOD: pose every frame up close, 30 times a second further out,
+		-- not at all beyond ANIMATE_DISTANCE (it's lost in the fog there).
+		v.animAccum += dt
+		local interval = if distance < LOD_NEAR then 0 else 1 / 30
+		if distance < ANIMATE_DISTANCE and not hidden and v.animAccum >= interval then
+			MonsterModels.animate(v.rig, v.cf, state, attrNumber(root, "Speed", 0), windupProgress(root, kind), attrString(root, "AttackKind", ""), math.min(v.animAccum, 0.25), t)
+			v.animAccum = 0
+		end
+
+		-- Is it after me?
+		if root:GetAttribute("TargetUserId") == player.UserId and HUNTING[state] and not hidden then
+			hunted = math.max(hunted, math.clamp(1 - distance / 70, 0, 1))
+		end
+
+		-- Health bar: the King always (when near), otherwise what I'm fighting.
+		local show = (kind == "King" and distance < 250) or (now - v.lastHitByMe < 6)
+		if show and state ~= "Dying" and state ~= "Leaving" and distance < focusDist then
+			focus, focusDist = v, distance
+		end
+	end
+
+	updateBossBar(focus)
+	bossNear = focus ~= nil and focus.rig.kind == "King"
+
+	-- Fear rises fast and fades slowly.
+	local rate = if hunted > fear then 3 else 0.6
+	fear += (hunted - fear) * math.min(1, dt * rate)
+	grade.Saturation = -0.45 * fear
+	grade.Contrast = 0.15 * fear
+	grade.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(200, 210, 255), fear * 0.6)
+	if camera and fear > 0.15 and Effects.shakeEnabled then
+		local shake = fear * 0.004
+		camera.CFrame *= CFrame.Angles((math.noise(t * 7, 1) * shake), (math.noise(t * 7, 2) * shake), 0)
+	end
+	heartbeat:setVolume(if fear > 0.05 then fear else 0)
+	heartbeat:setSpeed(0.9 + fear * 0.5)
+end
+
+function MonsterController.init()
+	visualFolder = Instance.new("Folder")
+	visualFolder.Name = "MonsterVisuals"
+	visualFolder.Parent = Workspace
+
+	grade = Instance.new("ColorCorrectionEffect")
+	grade.Name = "FearGrade"
+	grade.Parent = Lighting
+
+	heartbeat = Audio.loop("Heartbeat")
+
+	buildBossBar()
+end
+
+function MonsterController.start()
+	task.spawn(function()
+		local folder = Workspace:WaitForChild("Monsters")
+		for _, child in folder:GetChildren() do
+			add(child)
+		end
+		folder.ChildAdded:Connect(add)
+		folder.ChildRemoved:Connect(removeVisual)
+	end)
+	RunService:BindToRenderStep("MonsterVisuals", Enum.RenderPriority.Camera.Value + 1, step)
+end
+
+return MonsterController
