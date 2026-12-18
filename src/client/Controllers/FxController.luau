@@ -106,6 +106,10 @@ local HANDLERS: { [string]: Handler } = {
 	Craft = at("Craft"),
 	Eat = at("Eat"),
 	Bandage = at("Bandage"),
+	Cook = at("Sizzle"),
+	AnimalHit = at("MonsterHit", function(p)
+		Effects.burst("ichor", p, nil, 0.6)
+	end),
 	-- THE VOICES: the light you followed was a trap.
 	LureSprung = at("Whispers", function(p)
 		Effects.burst("dust", p, nil, 0.8)

@@ -40,6 +40,14 @@ A co-op survival horror game for Roblox.
   - **truck crews become a party:** everyone who came in the same lobby truck starts the forest in one party
   - **a best-night leaderboard:** a board in the lobby shows the top 10 longest runs of all players
   - **scares in the forest:** at night, away from camp, something rustles behind you, a voice whispers your name, eyes shine in the dark, or your flashlight dies for a moment
+- **Round 3 after Stage 8:**
+  - **seven real places:** the Research Facility, the Military Base, the Ancient Ruins, the Tunnels, the Caves, the Monster Territory and the Heart of the Forest are now built, with buildings, props, lights and loot crates. **Before this round they were only invisible markers on the map** (only the crash site, the village and the lake existed), and this README didn't say so.
+  - **the story:** 10 pages of a diary, one in each place, tell what the voices are. Pages you find are saved forever and can be re-read in a new **Story** tab in the Journal. Walking into a place for the first time shows its name and pays XP.
+  - **sanity (the MIND bar):** it drains at night in the dark, alone, near monsters and in the worst places, and comes back by the fire and in daylight. Low sanity brings hallucinations (monsters that aren't there, whispers, a teammate "going down"), makes you mutter (monsters hear it) and stops health regen. Herbal Tea and Calming Pills help.
+  - **an ending:** at the dawn of day 100 a radio call sends everyone to the landing pad at the Military Base. The forest throws monsters at the pad, the Forest King comes when the helicopter lands, and whoever is on the pad when it leaves is rescued. Everyone gets a result screen.
+  - **a new night event, THE VOICES:** a light calls one player by name in a teammate's voice and leads them away from camp. At the end there's a stash, or an ambush.
+  - **first-day goals:** new players (level 1–2) get a short checklist for their first day.
+  - **wildlife and cooking:** deer and hares by day. Hunt them for Raw Meat and cook it at the fire.
 
 Nothing has been play-tested in Roblox Studio yet (it isn't available where this was built). See **Status** for what that means and what to check first.
 
@@ -61,6 +69,8 @@ The forest is generated when the server starts (fixed seed, so it is the same ev
 | Flashlight | F | Y | LIGHT |
 | Gather (tree / rock / bush) | Hold left click | Hold R2 | Hold GATHER |
 | Attack a monster in reach | Hold left click | Hold R2 | Hold GATHER |
+| Hunt a deer or hare in reach | Hold left click | Hold R2 | Hold GATHER |
+| Read a diary page | E | X | Tap the prompt |
 | Backpack (items, craft, build) | B | Select / View | BAG button |
 | Place structure | Click | R2 | PLACE |
 | Rotate structure | R | R1 | ROTATE |
@@ -82,7 +92,8 @@ During a Play test, select **Workspace** in the *server* view and set these attr
 | Attribute | Effect |
 |---|---|
 | `DebugSkipPhase` = true | Jump to the next phase (day → night → day) |
-| `DebugForceEvent` = `BLOOD_MOON` | Force that event on the next night. Ids: `BLOOD_MOON`, `THE_SILENCE`, `POWER_OUTAGE`, `THE_FOG`, `ABANDONED_SIGNAL`, `FINAL_WARNING`, `MISSING_SURVIVOR`, `STRANGE_VISITOR`, `THE_STALKER`, `THE_HUNT` |
+| `DebugForceEvent` = `BLOOD_MOON` | Force that event on the next night. Ids: `BLOOD_MOON`, `THE_SILENCE`, `POWER_OUTAGE`, `THE_FOG`, `ABANDONED_SIGNAL`, `FINAL_WARNING`, `MISSING_SURVIVOR`, `STRANGE_VISITOR`, `THE_STALKER`, `THE_HUNT`, `THE_VOICES` |
+| `DebugEnding` = true | Jump straight to the dawn of day 100 and start the ending (radio call, landing pad, helicopter). |
 | `DebugSpawnMonster` = `Crawler` | Spawn that monster 30–45 studs from a player, right now. Kinds: `Watcher`, `Crawler`, `Mimic`, `King` |
 | `PerfReport` = true | (Live servers too) print the loop timing table every 30 s. Studio always prints it. |
 
@@ -147,7 +158,15 @@ The Debug attributes only work in Studio; live servers ignore them.
 - **Round 2 (after Stage 8):**
   - **Tools in hand:** craft a Stone Axe. It shows in your right hand. Chop a tree: the arm swings down. Do the same with a pickaxe on a rock and a spear on a monster. With 2 clients, check that the other player sees your tool and your swing.
   - **Downed pose:** get downed. You lie face down, can crawl slowly (about 2.5 studs/s), and can't jump. Your teammate sees you lying, and your limbs don't block them. Revive: you stand up straight again.
-  - **Scares:** set `DebugSkipPhase` to reach night, then walk 60+ studs out of camp. Within about 1.5–3 minutes something should happen (a rustle behind you, a whisper with your name, eyes ahead, or the flashlight dying). They never happen in camp, in the day, or while downed. To wait less, lower `GAP` at the top of `ScareController.luau` while testing.
+  - **Scares:** set `DebugSkipPhase` to reach night, then walk 60+ studs out of camp. Within about 1.5–3 minutes something should happen (a rustle behind you, a whisper with your name, eyes ahead, or the flashlight dying). They never happen in camp, in the day, or while downed (unless your sanity is breaking, see Round 3). To wait less, lower `GAP` at the top of `ScareController.luau` while testing.
+- **Round 3:**
+  - **The places:** walk (or fly with the Studio camera) to each of the 7 new places: Facility (0, −470), Military Base (455, 30), Ruins (350, 335), Tunnels (−395, 295), Caves (150, 455), Monster Territory (−455, −60), Heart (−120, 465). Check that nothing floats or sinks into the ground, that you can walk into the tunnel and the cave, and that crates open. The first time you walk into a place its name shows in the middle of the screen.
+  - **Pages:** each place has a glowing page (the crash site's is beside the car, the village's on the floor of a cabin). Press E: the page opens on screen, and it's in Journal → Story after that, also after rejoining.
+  - **Sanity:** stand in the dark at night without a flashlight and watch the MIND bar drop; stand at the fire and watch it rise. Below 35 a monster should appear at the edge of your view and vanish when you look at it; below 15 the screen goes grey and blurry at the edges and scares happen even in camp. Drink Herbal Tea (craft it at a fire: 2 berries, 2 fibre).
+  - **The ending:** set `DebugEnding` = true. A banner and a radio call, a red flare and smoke column at the Military Base pad, an objective line with a countdown under the clock, and a marker over the pad. Crawlers come at the pad. The helicopter flies in and lands after 2 minutes, then the King comes. Stand on the pad until it leaves: your camera follows it and the RESCUED screen comes up. With 2 clients, let one stay away: they see LEFT BEHIND.
+  - **THE VOICES:** force `THE_VOICES` and wait for night. About 15 s in, a pale light appears near someone. Only that player sees subtitles and hears whispers. Walk to it: it drifts away from camp. Follow it for about 150 studs: it stops, and you get supplies or monsters.
+  - **First day:** with a new profile (level 1), the checklist shows on the left and ticks itself off as you gather, craft a spear, find food, are at the fire at nightfall and reach day 2.
+  - **Animals:** by day, deer and hares graze around the camp (70–300 studs out). Walk at one: it runs. Hold click on one in reach to hunt it. You get Raw Meat; craft Cooked Meat at a fire (a sizzle plays). At nightfall they all vanish.
 - **Stage 2, with 2+ players (Studio → Test → Clients and Servers):**
   - Camp storage is shared.
   - A teammate can't dismantle your structure while you're in the game.
@@ -223,6 +242,12 @@ The Debug attributes only work in Studio; live servers ignore them.
   - no single monster hit, on any night, downs a full-health player (including the King's slam)
   - an ordinary Watcher can always be outrun by sprinting, but a Crawler can't be walked away from
   - the King takes between 20 s and 4 min of perfect spear hits, for 1 to 6 players
+  - sanity:
+    - nights 1–10 with a flashlight alone never make you mutter; on night 99 a teammate and a flashlight keep you together all night, and alone you're worse off
+    - a whole first night alone in the dark costs more than half your mind
+    - a fire restores 0 → 100 within 2 minutes, and one day in the open brings you back from muttering to steady
+    - in the dark on night 99, with a monster on top of you, your mind is gone within 2 minutes
+    - no place, not even the Heart, breaks a full mind in one day; event multipliers stay between 1 and 2; a respawn doesn't put you straight back into muttering
 - **Bench.spec:** times the per-tick server logic in a worst case (6 players, 14 monsters, 30 noises, 8 fires) and fails if a budget is blown. Measured here:
   - about 2–4 µs per monster decision, or roughly 0.3–0.5 ms of server time per second
   - under 0.2 µs per movement sample
@@ -260,7 +285,10 @@ src/shared/            ReplicatedStorage.Shared
   Recipes.luau           crafting recipes
   Buildables.luau        structures: cost, footprint, and the builder used for both real models and ghosts
   Inventory.luau         slot/stack maths (pure Luau, tested)
-  NightEvents.luau       the 10 night events
+  NightEvents.luau       the 11 night events
+  Locations.luau         the 10 places: where, how big, how bad for your mind
+  Lore.luau              the 10 diary pages
+  Sanity.luau            how fast sanity drains or recovers (pure Luau, tested)
   MonsterTypes.luau      the four monsters' numbers
   MonsterBrain.luau      monster decisions (pure Luau, tested)
   Party.luau             party rules (pure Luau, tested)
@@ -312,6 +340,11 @@ src/server/            ServerScriptService.Server
   Services/AntiCheatService  server-side movement checks and rubber-banding
   Services/LobbyLink         "Return to lobby": checks there is a lobby, teleports you
   Services/HeldItemService   which tool each player holds, and when they swing (server decides)
+  Services/Landmarks         builds the 7 places (and their pages, crates, tunnels, cave)
+  Services/LoreService       diary page pick-ups, place discovery, the Place attribute
+  Services/EndingService     the dawn of day 100: radio, landing pad, waves, who is rescued
+  Services/VoicesService     THE VOICES: the lure light and what's at the end of it
+  Services/AnimalService     deer and hares: wandering, fleeing, hunting, meat
 src/first/             ReplicatedFirst
   Loading.client.luau    loading screen (until save + character are ready)
 src/client/            StarterPlayerScripts.Client
@@ -334,7 +367,11 @@ src/client/            StarterPlayerScripts.Client
   Controllers/SettingsController     Settings window; applies and saves settings
   Controllers/ShopController         SHOP window (display only; the server grants)
   Controllers/PoseController         tools in hand, arm swings, the downed lying pose
-  Controllers/ScareController        night scares away from camp (client only, harmless)
+  Controllers/ScareController        night scares, sanity hallucinations, the MIND screen effect
+  Controllers/LoreController         the page reader, the Heart's pulse and its floating lights
+  Controllers/EndingController       the helicopter, the pad marker, the result screen
+  Controllers/GuideController        first-day goals for new players
+  Controllers/AnimalController       deer and hare bodies and animation
   Audio.luau                         plays cues by name through SoundGroups
   Effects.luau                       particle bursts, shockwaves, glows, camera shake
 src/character/Health.server.luau   turns off Roblox's default health regen
@@ -399,14 +436,15 @@ src/lobby/client/      StarterPlayerScripts.LobbyClient
   - Trees give wood, large rocks give stone, and bushes give fibre.
   - Each node holds 2–8 resources, then disappears (trees leave a stump) and regrows at dawn two days later.
   - Bare hands work, but the Stone Axe and Stone Pickaxe make gathering faster and give double.
-  - Loot crates (in the village, at the wreck and in the forest) refill each dawn: scrap, canned food, bandages, batteries.
+  - Loot crates (in the village, at the wreck, in the forest and in the 7 places) refill each dawn. Each place has its own table: the Facility has pills and batteries, the Military Base canned food and scrap, the Ruins herbs, and so on.
 - **Backpack:** 20 slots, and items stack (wood up to 50 per slot).
 - **Using items:**
-  - Berries: +18 hunger. Canned food: +40 hunger.
+  - Berries: +18 hunger. Canned food: +40 hunger. Raw meat: +6 hunger. Cooked meat: +45 hunger.
   - Bandage: +35 health. Battery: +60% flashlight charge.
+  - Herbal Tea: +30 sanity, +8 hunger. Calming Pills: +55 sanity.
 - **Crafting:**
   - Stone Axe, Stone Pickaxe and Bandage can be made anywhere.
-  - A Battery needs a campfire nearby.
+  - Battery, Herbal Tea (2 berries, 2 fibre) and Cooked Meat (1 raw meat) need a campfire nearby.
 - **Building:** within 150 studs of the main fire.
   - **Defence:** Wooden Wall, Spike Fence (slows and hurts monsters pushing through), Bear Trap (holds a monster for 5 s and deals 30 damage, then needs re-arming).
   - **Fire and light:** Campfire (warmth), Lantern Post (goes dark in a power outage).
@@ -431,10 +469,11 @@ src/lobby/client/      StarterPlayerScripts.LobbyClient
 - **Missions:**
   - Three at a time, drawn from 14 kinds (chop, mine, build, craft, loot, eat, survive, survive untouched, kill, rescue, and, with 2+ players, revive and trade).
   - Each pays XP and is replaced when done. You can swap one every 10 minutes.
-- **Achievements:** 26, from *First Night* to *Day 100*. One is secret. Each pays XP, and some unlock cosmetics.
+- **Achievements:** 34, from *First Night* to *Extraction*. Three are secret. Each pays XP, and some unlock cosmetics.
+- **One-off finds:** a diary page found for the first time pays 120 XP, a place discovered for the first time 80. Being rescued at the end pays 1,500. A hunt pays 12.
 - **Cosmetics** (cosmetic only, never gameplay):
-  - **Titles** under your name: Survivor, Night Owl (Lv 5), Veteran (Lv 25), Elder of the Woods (Lv 60), plus achievement titles such as Kingslayer and The Unknown.
-  - **Flashlight beam colours** everyone can see: Warm, Daylight (Lv 3), Ice (Lv 10), Emerald (Lv 20), Violet (Lv 40), Amber and Crimson (achievements).
+  - **Titles** under your name: Survivor, Night Owl (Lv 5), Veteran (Lv 25), Elder of the Woods (Lv 60), plus achievement titles such as Kingslayer, The Unknown, Keeper of Pages (all 10 pages), Extracted (rescued) and Heard the Choir (secret).
+  - **Flashlight beam colours** everyone can see: Warm, Daylight (Lv 3), Ice (Lv 10), Emerald (Lv 20), Violet (Lv 40), Amber, Crimson, Rescue Flare (rescued) and Northwood Blue (all 10 places).
 - **What is saved:** XP, lifetime stats, achievements, missions, cosmetics and play time.
 - **What is not saved:** the run itself (camp, backpacks, the night count), because each server is one 99-night run. If you drop out and rejoin the same server within 15 minutes, you get your backpack back.
 
@@ -555,12 +594,67 @@ Each dawn, `NightPlanner` decides the coming night: whether there's an event and
 | Strange Visitor | **Works (Stage 2).** A hooded figure at the fire offers one trade per player. About 30% of the time you get a Strange Idol instead of what it promised (kept for the endings later); 10% of the time it pays double. |
 | The Stalker | **Written (Stage 3).** A Watcher follows one player, staying 40–60 studs away. If they sprint while it is within 70 studs, or after 150 s, it stops following and attacks. |
 | The Hunt | **Written (Stage 3).** A larger, faster Watcher (1.8× health) is set on one player by name and tracks them even in the dark. Stay with the group. |
+| The Voices | **Written (round 3).** From night 5. A pale light calls one player in a teammate's voice (only they hear it) and leads them away from camp. Follow it to the end and there's a stash (battery, food, pills or bandages) or an ambush (Crawlers, a Mimic later). The trap gets likelier every night: 35% on night 1, 75% by night 99. Sanity drains 1.6× faster, and voices come more often. |
+
+## The places and the story
+
+The forest has 10 places (`src/shared/Locations.luau`). The crash site, the village and the lake were there from Stage 1; the other 7 are built by `Landmarks.luau` when the server starts:
+
+| Place | What's there | Mind |
+|---|---|---|
+| Crash site | the car, the note | normal |
+| Abandoned village | cabins, crates | a little worse |
+| Dark lake | a dock with a lantern | a little worse |
+| Research Facility | a lab with a collapsed roof, a cracked containment tank, terminals, a fence and a floodlight | worse |
+| Military Base | the landing pad (the ending), sandbags, tents, a watchtower, a truck, a radio mast | normal |
+| Ancient Ruins | a ring of pillars, an altar marked with 99 lines, a fire bowl, rune stones | worse |
+| Tunnels | a bunker entrance, a ramp down, a corridor with rails and flickering lamps, a cart, a room | much worse |
+| Caves | a cave mouth, a winding tunnel, a chamber with a tally wall, a bedroll and glowing mushrooms | much worse |
+| Monster Territory | a nest of logs, bones, skulls, clawed trees, a torn tent, red haze | very bad |
+| Heart of the Forest | a giant beating tree with roots, veins and floating lights | the worst |
+
+- **Discovery:** the first time you walk into a place this server, its name shows on screen. The first time ever, it's saved and pays XP.
+- **The diary:** each place hides one page of M.'s diary (`src/shared/Lore.luau`). Press E on it to read it. Pages are saved forever; re-read them in Journal → Story, which also lists the places you've found and hints where missing pages are.
+- **Loot:** each new place has 2–3 crates with its own loot table.
+- **The Heart** pulses, its lights drift, and a choir plays when you stand near it.
+
+## Sanity
+
+Your mind is a fifth bar, **MIND** (0–100), decided by the server (`Shared/Sanity`, numbers in `Config.Sanity`):
+- **Drains** at night away from a fire: faster in the dark than with a flashlight, faster on late nights (+60% by night 99), slower with a teammate within 25 studs (half), faster near a monster that's hunting, and faster in bad places (up to 2.2× at the Heart). Some events make it worse (The Voices 1.6×, Blood Moon and The Silence 1.3×, The Fog 1.2×).
+- **Recovers** at any fire (0 → 100 in about 83 s) and slowly in daylight. The two worst places drain you even by day.
+- **Below 60** scares come more often. **Below 35** you start to hallucinate: monsters at the edge of your view, whispers at your ear. **Below 25** you mutter to yourself, and monsters hear it. **Below 15** health stops regenerating, the screen turns grey and blurs at the edges, a teammate may "go down" (they didn't), and scares follow you even into camp and daylight.
+- **Items:** Herbal Tea (+30) and Calming Pills (+55, found in the Facility, Caves and Territory).
+- Dying doesn't cure it: you respawn with at least 40. Coming back from under 10 to 60 unlocks *Unbroken*.
+- Hallucinations happen only on your screen. They can't hurt you.
+
+## The ending (day 100)
+
+When night 99 ends, the forest stays at dawn and `EndingService` runs the ending. The server decides everything; clients draw it from a few attributes.
+1. **The radio:** 8 s after "YOU SURVIVED 99 NIGHTS", a radio call. A red flare and a tall smoke column appear on the landing pad at the Military Base. Everyone gets a marker over the pad and an objective line with a countdown.
+2. **The forest doesn't let go:** every 22 s, Crawlers (and sometimes a Watcher) are sent at the pad from 70–120 studs away.
+3. **Touchdown** after 2 minutes. The helicopter waits 40 s, and the Forest King comes for the pad.
+4. **Lift-off:** everyone alive within 30 studs of the pad is rescued, downed or not. Rescued players can't be hurt, vanish from the pad, and their camera follows the helicopter away. Everyone else is left behind.
+5. **The result screen:** RESCUED or LEFT BEHIND, what you did this run (nights, kills, revives, crafting, building, crates, pages, places, XP) and who made it out. Buttons: *Return to lobby* (published game only) or stay.
+
+Rescued: +1,500 XP, the *Extraction* achievement, the *Extracted* title and the *Rescue Flare* beam. Left behind: a secret achievement.
+
+## Wildlife and cooking
+
+- **Deer and hares** live in the forest around camp (70–300 studs out) by day: 4 plus one per player, up to 9. They graze, wander, and bolt when you come close (deer at 22 studs, hares at 12, further if you sprint) or hit them. A deer outruns you for about 6 s, then stops.
+- **Hunting:** hold the gather button on one in reach (the same Attack as monsters; the server checks reach and swing speed). A Spear kills a hare in one hit and a deer in three. A deer gives 3 Raw Meat, a hare 1.
+- **Cooking:** Raw Meat is barely food (+6). At a fire, craft it into Cooked Meat (+45).
+- At nightfall every animal vanishes.
+
+## First-day goals
+
+New players (level 1–2) see a checklist on the left: gather wood, stone and fibre, craft a spear, find food, be at the fire at nightfall, survive the first night. It ticks itself off from what the client can see (backpack, clock, fire), shows a hint for the next step only, and disappears after the first night or with its ✕. It's a guide only: it pays nothing and sends nothing to the server.
 
 ## Sound, effects and settings (Stage 6)
 
-**How sound works.** Every sound is a named *cue* in `src/shared/SoundCues.luau` (54 cues: gathering, building, combat, each monster's voice, ambience, stings, four music layers, UI). Each cue has a group (SFX, Voice, Ambience, Music, UI), a volume, a pitch range and a hearing range. To give a cue a sound, put an asset id in `Config.Sounds` under its name, e.g. `Chop = "rbxassetid://123"`. Nothing else needs changing.
+**How sound works.** Every sound is a named *cue* in `src/shared/SoundCues.luau` (62 cues: gathering, building, combat, each monster's voice, ambience, stings, four music layers, UI, and since round 3 the page turn, cooking sizzle, helicopter, flare, radio call, whispers and the Heart's choir). Each cue has a group (SFX, Voice, Ambience, Music, UI), a volume, a pitch range and a hearing range. To give a cue a sound, put an asset id in `Config.Sounds` under its name, e.g. `Chop = "rbxassetid://123"`. Nothing else needs changing.
 
-**Which cues make sound today.** All 54 have asset ids in `Config.Sounds`. They come from Roblox's licensed Creator Store libraries: ProSoundEffects for effects and ambience, APM Music for music and stings, and Roblox's own UI sounds. Any experience may use these. Each id was checked against the Creator Store API to be an audio asset from one of those verified accounts. **They were chosen by name and length, not by listening**, so audition them in Studio. Weakest guesses: the Watcher, Crawler and death screams are pterodactyl vocals (Crawler pitched up), the Mimic reveal is a spider hiss, the King's roar is a lion, and the trap snap is a heavy metal latch mechanism (the libraries have no bear trap; a springy shears snip, 9114657218, is noted as an alternative). 16 cues (Chop, Mine, Build, Dismantle, StructureHit, StructureBreak, TrapSnap, MonsterHit, PlayerHurt, Downed, Revive, KingStep, KingSlam, UIClick, UIOpen, Ping) also have a fallback to a sound bundled with the Roblox client, used only if you empty their slot; the fallback plays at its own tuned pitch (`fallbackSpeed`), while real audio plays near its natural pitch. `SoundCues.spec` fails if any cue goes silent or a slot holds something that isn't an `rbxassetid://` id.
+**Which cues make sound today.** All 62 have asset ids in `Config.Sounds`. They come from Roblox's licensed Creator Store libraries: ProSoundEffects for effects and ambience, APM Music for music and stings, and Roblox's own UI sounds. Any experience may use these. Each id was checked against the Creator Store API to be an audio asset from one of those verified accounts. **They were chosen by name and length, not by listening**, so audition them in Studio. Weakest guesses: the Watcher, Crawler and death screams are pterodactyl vocals (Crawler pitched up), the Mimic reveal is a spider hiss, the King's roar is a lion, and the trap snap is a heavy metal latch mechanism (the libraries have no bear trap; a springy shears snip, 9114657218, is noted as an alternative). 16 cues (Chop, Mine, Build, Dismantle, StructureHit, StructureBreak, TrapSnap, MonsterHit, PlayerHurt, Downed, Revive, KingStep, KingSlam, UIClick, UIOpen, Ping) also have a fallback to a sound bundled with the Roblox client, used only if you empty their slot; the fallback plays at its own tuned pitch (`fallbackSpeed`), while real audio plays near its natural pitch. `SoundCues.spec` fails if any cue goes silent or a slot holds something that isn't an `rbxassetid://` id.
 
 **What plays when:**
 - **The server sends "Fx" events** to players within 350 studs: chop, mine, build, trap snap, structure break, monster hit, King slam, downed, revive, rescue and so on. Each one plays a cue plus particles at the spot. These events are cosmetic only.
@@ -739,6 +833,13 @@ Beam colours change only the colour, never brightness or range.
   - **the leaderboard:** only works in a published game (or Studio with API Services on and a real account). Not tested against a real OrderedDataStore.
   - **truck crew party:** only happens in a real truck server (`PrivateServerId` set). Can't be tested in Studio.
   - **scares:** how often they come, how loud they are, and if the eyes are visible enough on a dark night.
+- **Round 3 (not seen in Studio yet):**
+  - **the 7 places:** checked only as rough renders made outside Roblox, and by reading the part positions. They sit on terrain the server flattens first; some props may still float, sink, or clip trees at the edges. The tunnel and cave are carved out of terrain: check that you can walk all the way in, that the ceiling doesn't let light through, and that monsters don't get stuck at the entrances.
+  - **sanity balance:** the drain numbers are checked against the design (`Balance.spec`), but not how it feels. The hallucinated monsters use the real monster models; check they look like part of the world, not pasted on.
+  - **the ending:** the helicopter is built from parts in code. Its approach path is a straight line from far away and may pass through hills or tall trees. The King arriving at the pad may be too hard (or too easy) for small groups. The result screen layout on phones.
+  - **THE VOICES:** the light moves in a straight-ish line and can pass through trees and rocks. The ambush uses the normal monster spawner, which can fail if too many monsters are already alive (then it just says the light went out).
+  - **animals:** they don't avoid trees or rocks (they walk through them), only water, steep slopes and the map edge. Their legs swing simply; hares hop by bobbing. Their hit reach and flee speeds need a feel test.
+  - **the first-day checklist:** position on small phones next to the party list.
 - Stage 5 against real DataStores:
   - real save/load timing, and lock hand-over between two live servers
   - the shutdown save
@@ -747,7 +848,7 @@ Beam colours change only the colour, never brightness or range.
 
 **Known gaps:**
 - **Animations:** monsters animate procedurally, and the player's swings and downed pose are done in code (joint angles), not real animations. They will look simpler than hand-made ones from Studio's Animation Editor. NPCs still stand still.
-- **Audio content:** every cue has a sound, but none of the 54 library picks has been listened to (see *Which cues make sound today*). None of the 54 is a built-in placeholder any more.
+- **Audio content:** every cue has a sound, but none of the 62 library picks has been listened to (see *Which cues make sound today*). None of them is a built-in placeholder any more.
 - **No hit-stop or gore:** a hit gives you a sound, particles and a flash.
 - **Tools in hand are for show:** you still only need the tool in your backpack; there's no slot to choose what to hold. The best tool you own shows, and it changes to the right one when you use it.
 - **The downed crawl has no arm or leg movement:** the body lies flat and slides while you crawl, with a small breathing motion.
@@ -769,7 +870,7 @@ Beam colours change only the colour, never brightness or range.
 
 ## What's next
 
-All eight build stages are written. Before launch:
+All eight build stages are written, plus three rounds of additions. Before launch:
 1. **Play-test in Studio** using the checklist under *Testing in Studio*. Fix what feels wrong (tuning lives in `Config`), and rerun `./run-checks.sh` after each change.
 2. **Audition the audio:** listen to each id in `Config.Sounds` and swap any that don't fit.
 3. **Set up the shop:** create the products and pass and paste their ids into `Config.Monetization`.

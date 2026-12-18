@@ -203,6 +203,7 @@ Achievements.list = {
 	{ id = "Escaped", name = "Extraction", description = "Be on the helicopter when it leaves on day 100.", stat = "Escapes", goal = 1, xp = 2500 },
 	{ id = "LeftBehind", name = "Part of the Forest", description = "Miss the helicopter.", stat = "LeftBehind", goal = 1, xp = 100, secret = true },
 	{ id = "Followed", name = "You Followed the Voices", description = "Follow the light all the way.", stat = "LuresFollowed", goal = 1, xp = 150, secret = true },
+	{ id = "Provider", name = "Living Off the Land", description = "Hunt 10 animals.", stat = "Hunted", goal = 10, xp = 250 },
 	{ id = "Unbroken", name = "Unbroken", description = "Bring your sanity back from under 10%.", stat = "SanityRecovered", goal = 1, xp = 150 },
 } :: { Def }
 
@@ -1254,6 +1255,8 @@ local list: { ItemDef } = {
 	{ id = "Bandage", name = "Bandage", description = "Restores 35 health.", kind = "medical", stack = 10, color = Color3.fromRGB(230, 225, 215), heal = 35 },
 	{ id = "HerbalTea", name = "Herbal Tea", description = "Bitter and hot. Steadies your mind. +30 sanity, +8 hunger.", kind = "food", stack = 5, color = Color3.fromRGB(150, 170, 90), hunger = 8, calm = 30 },
 	{ id = "Pills", name = "Calming Pills", description = "From the station's medical cabinet. +55 sanity.", kind = "medical", stack = 5, color = Color3.fromRGB(200, 220, 240), calm = 55 },
+	{ id = "RawMeat", name = "Raw Meat", description = "From a deer or a hare. Barely edible raw (+6 hunger). Cook it at the fire.", kind = "food", stack = 10, color = Color3.fromRGB(170, 70, 70), hunger = 6 },
+	{ id = "CookedMeat", name = "Cooked Meat", description = "Hot, smoky, real food. +45 hunger.", kind = "food", stack = 10, color = Color3.fromRGB(130, 80, 50), hunger = 45 },
 	{ id = "Battery", name = "Battery", description = "Restores 60% flashlight charge.", kind = "power", stack = 5, color = Color3.fromRGB(240, 210, 90), battery = 60 },
 	{ id = "StoneAxe", name = "Stone Axe", description = "Chop faster and get double wood.", kind = "tool", stack = 1, color = Color3.fromRGB(110, 90, 70), gatherBonus = "Tree" },
 	{ id = "StonePickaxe", name = "Stone Pickaxe", description = "Mine faster and get double stone.", kind = "tool", stack = 1, color = Color3.fromRGB(100, 100, 110), gatherBonus = "Rock" },
@@ -3225,6 +3228,7 @@ Progression.Rewards = {
 	Gather = 1, -- per item
 	Clue = 60,
 	RunComplete = 2000,
+	Hunt = 12, -- a deer or a hare
 	Page = 120, -- a diary page found for the first time
 	Place = 80, -- a place discovered for the first time
 	Escape = 1500, -- on the helicopter on day 100
@@ -3480,6 +3484,7 @@ local list: { Recipe } = {
 	{ id = "Spear", output = "Spear", amount = 1, cost = { Wood = 4, Stone = 2, Fiber = 2 }, nearFire = false },
 	{ id = "Bandage", output = "Bandage", amount = 1, cost = { Fiber = 3 }, nearFire = false },
 	{ id = "Battery", output = "Battery", amount = 1, cost = { Scrap = 3, Fiber = 1 }, nearFire = true },
+	{ id = "CookedMeat", output = "CookedMeat", amount = 1, cost = { RawMeat = 1 }, nearFire = true },
 	{ id = "HerbalTea", output = "HerbalTea", amount = 1, cost = { Berries = 2, Fiber = 2 }, nearFire = true },
 }
 
@@ -5025,6 +5030,7 @@ local HeldItemService = require(Services.HeldItemService)
 local LoreService = require(Services.LoreService)
 local EndingService = require(Services.EndingService)
 local VoicesService = require(Services.VoicesService)
+local AnimalService = require(Services.AnimalService)
 
 -- Prefer the current API; fall back to the older name on engines without it.
 local function loadCharacter(player: Player)
@@ -5056,6 +5062,7 @@ LobbyLink.init()
 LoreService.init()
 EndingService.init(mapInfo)
 VoicesService.init(mapInfo)
+AnimalService.init(mapInfo)
 EventDirector.init(mapInfo)
 
 SurvivalService.start()
@@ -5074,6 +5081,7 @@ AntiCheatService.start()
 LobbyLink.start()
 LoreService.start()
 EndingService.start()
+AnimalService.start()
 DataService.start()
 EventDirector.start()
 DayNightService.start()
@@ -5397,6 +5405,393 @@ return Security
         </Properties>
         <Item class="ModuleScript" referent="54">
           <Properties>
+            <string name="Name">AnimalService</string>
+            <string name="Source"><![CDATA[--!strict
+-- AnimalService: deer and hares, by day only.
+--
+-- They graze and wander in the forest around camp and bolt when someone gets
+-- close or hits them. Kill one (the same Attack as monsters: hold the gather
+-- button on it) and the killer gets Raw Meat, which cooks at the fire into a
+-- proper meal. At nightfall they all vanish: even the animals hide from what
+-- comes out at night.
+--
+-- The server owns every animal: where it is, its health, who killed it and
+-- what they get. Each animal is an invisible anchored root part in
+-- Workspace.Animals with attributes Kind, State ("Graze" | "Walk" | "Flee" |
+-- "Dead"), Health and MaxHealth; clients build the body (AnimalController).
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Config)
+local Items = require(Shared.Items)
+local Remotes = require(Shared.Remotes)
+
+local DayNightService = require(script.Parent.DayNightService)
+local HeldItemService = require(script.Parent.HeldItemService)
+local InventoryService = require(script.Parent.InventoryService)
+local MapBuilder = require(script.Parent.MapBuilder)
+local MonsterService = require(script.Parent.MonsterService)
+local Damage = require(script.Parent.Parent.Damage)
+local Fx = require(script.Parent.Parent.Fx)
+local Stats = require(script.Parent.Parent.Stats)
+
+local AnimalService = {}
+
+type Kind = {
+	id: string,
+	name: string,
+	health: number,
+	radius: number,
+	walkSpeed: number,
+	fleeSpeed: number,
+	fleeFor: number, -- seconds of running before it tires and stops
+	alert: number, -- a player this close (walking) spooks it
+	meat: number,
+}
+
+local KINDS: { [string]: Kind } = {
+	Deer = { id = "Deer", name = "Deer", health = 30, radius = 2.2, walkSpeed = 5, fleeSpeed = 17, fleeFor = 6, alert = 22, meat = 3 },
+	Hare = { id = "Hare", name = "Hare", health = 8, radius = 1, walkSpeed = 4, fleeSpeed = 18, fleeFor = 3, alert = 12, meat = 1 },
+}
+
+type Animal = {
+	kind: Kind,
+	root: Part,
+	pos: Vector3,
+	facing: Vector3,
+	health: number,
+	state: string,
+	goal: Vector3?,
+	untilT: number,
+	dead: boolean,
+}
+
+local M = Config.Monsters
+local TICK = 0.1
+local MAX_BASE = 4 -- plus one per player, up to MAX_CAP
+local MAX_CAP = 9
+
+local mapInfo: MapBuilder.MapInfo
+local notify: RemoteEvent
+local folder: Folder
+local animals: { [BasePart]: Animal } = {}
+local lastHit: { [Player]: number } = {}
+local rng = Random.new()
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function groundAt(x: number, z: number): (number?, boolean)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { Workspace.Terrain }
+	local hit = Workspace:Raycast(Vector3.new(x, 400, z), Vector3.new(0, -800, 0), params)
+	if not hit then
+		return nil, false
+	end
+	return hit.Position.Y, hit.Material == Enum.Material.Water
+end
+
+local function count(): number
+	local n = 0
+	for _, a in animals do
+		if not a.dead then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function place(a: Animal)
+	if a.facing.Magnitude < 0.01 then
+		a.facing = Vector3.new(0, 0, -1)
+	end
+	a.root.CFrame = CFrame.lookAt(a.pos, a.pos + a.facing)
+end
+
+local function spawnAnimal(): boolean
+	local center = mapInfo.campCenter
+	for _ = 1, 15 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local r = rng:NextNumber(70, 300)
+		local x, z = center.X + math.cos(angle) * r, center.Z + math.sin(angle) * r
+		if math.abs(x) > 480 or math.abs(z) > 480 then
+			continue
+		end
+		local y, water = groundAt(x, z)
+		if not y or water then
+			continue
+		end
+		local p = Vector3.new(x, y, z)
+		local tooClose = false
+		for _, player in Players:GetPlayers() do
+			local root = rootOf(player)
+			if root and (flat(root.Position) - flat(p)).Magnitude < 60 then
+				tooClose = true
+				break
+			end
+		end
+		if tooClose then
+			continue
+		end
+		local kind = if rng:NextNumber() < 0.45 then KINDS.Deer else KINDS.Hare
+		local root = Instance.new("Part")
+		root.Name = "AnimalRoot"
+		root.Size = Vector3.new(1, 1, 1)
+		root.Transparency = 1
+		root.Anchored = true
+		root.CanCollide = false
+		root.CanTouch = false
+		root.CanQuery = false
+		root.CastShadow = false
+		root:SetAttribute("Kind", kind.id)
+		root:SetAttribute("State", "Graze")
+		root:SetAttribute("Health", kind.health)
+		root:SetAttribute("MaxHealth", kind.health)
+		local a: Animal = {
+			kind = kind,
+			root = root,
+			pos = p,
+			facing = Vector3.new(math.cos(angle), 0, math.sin(angle)),
+			health = kind.health,
+			state = "Graze",
+			goal = nil,
+			untilT = os.clock() + rng:NextNumber(2, 6),
+			dead = false,
+		}
+		place(a)
+		root.Parent = folder
+		animals[root] = a
+		return true
+	end
+	return false
+end
+
+local function remove(a: Animal)
+	animals[a.root] = nil
+	a.root:Destroy()
+end
+
+local function setState(a: Animal, state: string)
+	if a.state ~= state then
+		a.state = state
+		a.root:SetAttribute("State", state)
+	end
+end
+
+local function flee(a: Animal, from: Vector3)
+	local away = flat(a.pos - from)
+	a.facing = if away.Magnitude > 0.1 then away.Unit else a.facing
+	a.goal = nil
+	a.untilT = os.clock() + a.kind.fleeFor * rng:NextNumber(0.8, 1.2)
+	setState(a, "Flee")
+end
+
+local function nearestPlayer(p: Vector3): (BasePart?, number)
+	local best: BasePart?, bestD = nil, math.huge
+	for _, player in Players:GetPlayers() do
+		local root = rootOf(player)
+		if root then
+			local d = (flat(root.Position) - flat(p)).Magnitude
+			if d < bestD then
+				best, bestD = root, d
+			end
+		end
+	end
+	return best, bestD
+end
+
+local function move(a: Animal, dir: Vector3, speed: number): boolean
+	local step = dir * speed * TICK
+	local nx, nz = a.pos.X + step.X, a.pos.Z + step.Z
+	if math.abs(nx) > 490 or math.abs(nz) > 490 then
+		return false
+	end
+	local y, water = groundAt(nx, nz)
+	if not y or water or math.abs(y - a.pos.Y) > speed * TICK * 2.5 + 1 then
+		return false
+	end
+	a.pos = Vector3.new(nx, y, nz)
+	a.facing = a.facing:Lerp(dir, 0.35)
+	if a.facing.Magnitude > 0.01 then
+		a.facing = a.facing.Unit
+	end
+	return true
+end
+
+local function step()
+	local now = os.clock()
+	for _, a in animals do
+		if a.dead then
+			continue
+		end
+		local threat, d = nearestPlayer(a.pos)
+		if threat and a.state ~= "Flee" then
+			local sprinting = threat.AssemblyLinearVelocity.Magnitude > 18
+			if d < a.kind.alert or (sprinting and d < a.kind.alert * 1.8) then
+				flee(a, threat.Position)
+			end
+		end
+		if a.state == "Flee" then
+			if now > a.untilT then
+				setState(a, "Graze")
+				a.untilT = now + rng:NextNumber(3, 7)
+			else
+				-- Run away from whoever is nearest; hares zig-zag.
+				if threat then
+					local away = flat(a.pos - threat.Position)
+					if away.Magnitude > 0.1 then
+						local dir = away.Unit
+						if a.kind.id == "Hare" then
+							local zig = math.sin(now * 5) * 0.6
+							dir = (dir + Vector3.new(-dir.Z, 0, dir.X) * zig).Unit
+						end
+						if not move(a, dir, a.kind.fleeSpeed) then
+							-- Cornered by a slope or water: veer.
+							move(a, Vector3.new(-dir.Z, 0, dir.X), a.kind.fleeSpeed)
+						end
+					end
+				end
+			end
+		elseif a.state == "Walk" then
+			local goal = a.goal
+			if not goal or now > a.untilT then
+				setState(a, "Graze")
+				a.untilT = now + rng:NextNumber(3, 8)
+			else
+				local to = flat(goal - a.pos)
+				if to.Magnitude < 1.5 or not move(a, to.Unit, a.kind.walkSpeed) then
+					setState(a, "Graze")
+					a.untilT = now + rng:NextNumber(3, 8)
+				end
+			end
+		else -- Graze
+			if now > a.untilT then
+				local angle = rng:NextNumber(0, math.pi * 2)
+				local r = rng:NextNumber(8, 25)
+				a.goal = a.pos + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+				a.untilT = now + 10
+				setState(a, "Walk")
+			end
+		end
+		place(a)
+	end
+end
+
+local function kill(a: Animal, killer: Player)
+	a.dead = true
+	a.health = 0
+	a.root:SetAttribute("Health", 0)
+	setState(a, "Dead")
+	local given = InventoryService.give(killer, "RawMeat", a.kind.meat)
+	Stats.add(killer, "Hunted", 1)
+	notify:FireClient(killer, {
+		text = if given > 0
+			then string.format("You brought down a %s. +%d Raw Meat. Cook it at the fire.", string.lower(a.kind.name), given)
+			else string.format("You brought down a %s, but your pack is full.", string.lower(a.kind.name)),
+		kind = "success",
+	})
+	task.delay(2.5, function()
+		if animals[a.root] == a then
+			remove(a)
+		end
+	end)
+end
+
+-- MonsterService passes on Attack requests that aren't for a monster.
+function AnimalService.onAttack(player: Player, target: BasePart): boolean
+	local a = animals[target]
+	if not a or a.dead or Damage.isDown(player) then
+		return false
+	end
+	local root = rootOf(player)
+	if not root then
+		return true
+	end
+	local items = InventoryService.get(player)
+	local weapon = if items and (items.Spear or 0) > 0 then Items.byId.Spear else nil
+	local interval = if weapon then M.SpearInterval else M.HandInterval
+	local now = os.clock()
+	if now - (lastHit[player] or 0) < interval * 0.9 then
+		return true
+	end
+	if (flat(root.Position) - flat(a.pos)).Magnitude > M.PlayerReach + a.kind.radius then
+		return true
+	end
+	lastHit[player] = now
+	HeldItemService.acted(player, "Monster")
+	a.health -= if weapon and weapon.damage then weapon.damage else M.HandDamage
+	a.root:SetAttribute("Health", math.max(0, math.ceil(a.health)))
+	Fx.emit("AnimalHit", a.pos + Vector3.new(0, 1.5, 0))
+	if a.health <= 0 then
+		kill(a, player)
+	else
+		flee(a, root.Position)
+	end
+	return true
+end
+
+local function onNightStarted()
+	for _, a in animals do
+		if not a.dead then
+			remove(a)
+		end
+	end
+end
+
+function AnimalService.init(info: MapBuilder.MapInfo)
+	mapInfo = info
+	notify = Remotes.get("Notify")
+	local f = Instance.new("Folder")
+	f.Name = "Animals"
+	f.Parent = Workspace
+	folder = f
+end
+
+function AnimalService.start()
+	MonsterService.onOtherAttack(AnimalService.onAttack)
+	DayNightService.NightStarted:Connect(onNightStarted)
+	Players.PlayerRemoving:Connect(function(player)
+		lastHit[player] = nil
+	end)
+	task.spawn(function()
+		local spawnAccum = 0
+		while true do
+			task.wait(TICK)
+			if DayNightService.isNight() then
+				continue
+			end
+			step()
+			spawnAccum += TICK
+			if spawnAccum >= 6 then
+				spawnAccum = 0
+				local cap = math.min(MAX_BASE + #Players:GetPlayers(), MAX_CAP)
+				if count() < cap then
+					spawnAnimal()
+				end
+			end
+		end
+	end)
+end
+
+return AnimalService
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="55">
+          <Properties>
             <string name="Name">AntiCheatService</string>
             <string name="Source"><![CDATA[--!strict
 -- AntiCheatService: checks every character's movement on the server
@@ -5538,7 +5933,7 @@ return AntiCheatService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="55">
+        <Item class="ModuleScript" referent="56">
           <Properties>
             <string name="Name">BuildService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5961,7 +6356,7 @@ return BuildService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="57">
           <Properties>
             <string name="Name">DataService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6309,7 +6704,7 @@ return DataService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="57">
+        <Item class="ModuleScript" referent="58">
           <Properties>
             <string name="Name">DayNightService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6429,7 +6824,7 @@ return DayNightService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">DownedService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6748,7 +7143,7 @@ return DownedService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">EndingService</string>
             <string name="Source"><![CDATA[--!strict
@@ -7027,7 +7422,7 @@ return EndingService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="61">
           <Properties>
             <string name="Name">EventDirector</string>
             <string name="Source"><![CDATA[--!strict
@@ -7475,7 +7870,7 @@ return EventDirector
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="62">
           <Properties>
             <string name="Name">GatherService</string>
             <string name="Source"><![CDATA[--!strict
@@ -7854,7 +8249,7 @@ return GatherService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">HeldItemService</string>
             <string name="Source"><![CDATA[--!strict
@@ -7926,7 +8321,7 @@ return HeldItemService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">InventoryService</string>
             <string name="Source"><![CDATA[--!strict
@@ -8198,7 +8593,7 @@ local function craft(player: Player, recipeId: unknown)
 	sync(player)
 	notify:FireClient(player, { text = "Crafted " .. nameOf(recipe.output) .. ".", kind = "success" })
 	Stats.add(player, "ItemsCrafted", recipe.amount)
-	Fx.emitTo(player, "Craft")
+	Fx.emitTo(player, if recipe.output == "CookedMeat" then "Cook" else "Craft")
 end
 
 local function nearStorage(player: Player): boolean
@@ -8393,7 +8788,7 @@ return InventoryService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">Landmarks</string>
             <string name="Source"><![CDATA[--!strict
@@ -9465,7 +9860,7 @@ return Landmarks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">LobbyLink</string>
             <string name="Source"><![CDATA[--!strict
@@ -9537,7 +9932,7 @@ return LobbyLink
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">LoreService</string>
             <string name="Source"><![CDATA[--!strict
@@ -9654,7 +10049,7 @@ return LoreService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="67">
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">MapBuilder</string>
             <string name="Source"><![CDATA[--!strict
@@ -11095,7 +11490,7 @@ return MapBuilder
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="68">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">MonetizationService</string>
             <string name="Source"><![CDATA[--!strict
@@ -11368,7 +11763,7 @@ return MonetizationService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="69">
+        <Item class="ModuleScript" referent="70">
           <Properties>
             <string name="Name">MonsterService</string>
             <string name="Source"><![CDATA[--!strict
@@ -12204,13 +12599,23 @@ end
 -- Player attacks
 ------------------------------------------------------------------------------
 
+-- Attacks on things that aren't monsters (AnimalService's deer and hares).
+local otherAttack: ((Player, BasePart) -> boolean)? = nil
+
 local function onPlayerAttack(player: Player, target: unknown)
 	if typeof(target) ~= "Instance" or not target:IsA("BasePart") or not attackLimiter:allow(player) or Damage.isDown(player) then
 		return
 	end
 	local m = monsters[target]
+	if not m then
+		local other = otherAttack
+		if other then
+			other(player, target)
+		end
+		return
+	end
 	local root = rootOf(player)
-	if not m or not root or m.leaving then
+	if not root or m.leaving then
 		return
 	end
 	if m.kind.lure and m.root:GetAttribute("Revealed") ~= true then
@@ -12435,6 +12840,12 @@ function MonsterService.ambush(kindId: string, center: Vector3, minR: number, ma
 	return true
 end
 
+-- Lets another service handle Attack requests aimed at its own targets
+-- (the request is already rate limited and the attacker isn't downed).
+function MonsterService.onOtherAttack(handler: (Player, BasePart) -> boolean)
+	otherAttack = handler
+end
+
 -- Every monster fades away (the helicopter has gone; the forest is quiet).
 function MonsterService.clearAll()
 	for _, m in monsters do
@@ -12496,7 +12907,7 @@ return MonsterService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="70">
+        <Item class="ModuleScript" referent="71">
           <Properties>
             <string name="Name">NoiseService</string>
             <string name="Source"><![CDATA[--!strict
@@ -12532,7 +12943,7 @@ return NoiseService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="71">
+        <Item class="ModuleScript" referent="72">
           <Properties>
             <string name="Name">PartyService</string>
             <string name="Source"><![CDATA[--!strict
@@ -12744,7 +13155,7 @@ return PartyService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="72">
+        <Item class="ModuleScript" referent="73">
           <Properties>
             <string name="Name">ProgressionService</string>
             <string name="Source"><![CDATA[--!strict
@@ -12799,6 +13210,7 @@ local XP_PER_STAT: { [string]: number } = {
 	Kills_Mimic = R.KillMimic,
 	KingsSlain = R.KillKing,
 	CluesFound = R.Clue,
+	Hunted = R.Hunt,
 }
 
 local REASONS: { [string]: string } = {
@@ -12809,6 +13221,7 @@ local REASONS: { [string]: string } = {
 	Kills_Mimic = "Killed a Mimic",
 	KingsSlain = "The Forest King falls",
 	CluesFound = "Found a signal source",
+	Hunted = "Hunting",
 }
 
 -- Stats reported before a profile finished loading.
@@ -13223,7 +13636,7 @@ return ProgressionService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="73">
+        <Item class="ModuleScript" referent="74">
           <Properties>
             <string name="Name">SurvivalService</string>
             <string name="Source"><![CDATA[--!strict
@@ -13689,7 +14102,7 @@ return SurvivalService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="74">
+        <Item class="ModuleScript" referent="75">
           <Properties>
             <string name="Name">SurvivorService</string>
             <string name="Source"><![CDATA[--!strict
@@ -14081,7 +14494,7 @@ return SurvivorService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="75">
+        <Item class="ModuleScript" referent="76">
           <Properties>
             <string name="Name">TradeService</string>
             <string name="Source"><![CDATA[--!strict
@@ -14339,7 +14752,7 @@ return TradeService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="76">
+        <Item class="ModuleScript" referent="77">
           <Properties>
             <string name="Name">VoicesService</string>
             <string name="Source"><![CDATA[--!strict
@@ -14682,7 +15095,7 @@ return VoicesService
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!strict
@@ -14726,7 +15139,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">Tags</string>
           <string name="Source"><![CDATA[--!strict
@@ -14782,32 +15195,32 @@ return Tags
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="79">
+  <Item class="SoundService" referent="80">
     <Properties>
       <string name="Name">SoundService</string>
     </Properties>
-    <Item class="SoundGroup" referent="80">
+    <Item class="SoundGroup" referent="81">
       <Properties>
         <string name="Name">Ambience</string>
         <float name="Volume">0.8</float>
       </Properties>
     </Item>
-    <Item class="SoundGroup" referent="81">
+    <Item class="SoundGroup" referent="82">
       <Properties>
         <string name="Name">SFX</string>
         <float name="Volume">1</float>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="82">
+  <Item class="StarterPlayer" referent="83">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="83">
+    <Item class="StarterCharacterScripts" referent="84">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="84">
+      <Item class="Script" referent="85">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -14819,15 +15232,15 @@ return Tags
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="85">
+    <Item class="StarterPlayerScripts" referent="86">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="86">
+      <Item class="Folder" referent="87">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="87">
+        <Item class="ModuleScript" referent="88">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -15059,11 +15472,263 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="88">
+        <Item class="Folder" referent="89">
           <Properties>
             <string name="Name">Controllers</string>
           </Properties>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="90">
+            <Properties>
+              <string name="Name">AnimalController</string>
+              <string name="Source"><![CDATA[--!strict
+-- AnimalController: draws the server's deer and hares (AnimalService).
+--
+-- Each animal is an invisible root part in Workspace.Animals; here it gets a
+-- body built from parts, follows its root smoothly, walks, grazes (head
+-- down), bolts, and falls over when killed. GatherController asks targets()
+-- for animals in reach, so the same button that chops a tree hunts.
+
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+
+local AnimalController = {}
+
+-- Reach for the hint only; the server checks the real distance.
+local RADIUS: { [string]: number } = { Deer = 2.2, Hare = 1 }
+
+type Piece = { part: BasePart, base: CFrame, group: string, transparency: number }
+type Visual = {
+	root: BasePart,
+	kind: string,
+	model: Model,
+	pieces: { Piece },
+	cf: CFrame,
+	last: Vector3,
+	speed: number,
+	phase: number,
+	graze: number,
+	deadAt: number?,
+}
+
+local visuals: { [BasePart]: Visual } = {}
+local folder: Folder
+
+local BROWN = Color3.fromRGB(128, 92, 58)
+local DARK = Color3.fromRGB(60, 44, 32)
+local PALE = Color3.fromRGB(222, 210, 190)
+
+local function add(v: Visual, group: string, props: { [string]: any })
+	local p = Instance.new("Part")
+	p.Shape = props.shape or Enum.PartType.Block
+	p.Size = props.size
+	p.Color = props.color or BROWN
+	p.Material = props.mat or Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Parent = v.model
+	table.insert(v.pieces, { part = p, base = props.cf, group = group, transparency = 0 })
+end
+
+local function buildDeer(v: Visual)
+	local alongZ = CFrame.Angles(0, math.rad(90), 0)
+	add(v, "body", { shape = Enum.PartType.Cylinder, size = Vector3.new(3.2, 1.7, 1.7), cf = CFrame.new(0, 3.1, 0) * alongZ })
+	add(v, "body", { shape = Enum.PartType.Ball, size = Vector3.new(1.9, 1.9, 1.9), cf = CFrame.new(0, 3.15, 1.45) })
+	add(v, "body", { shape = Enum.PartType.Ball, size = Vector3.new(1.85, 1.85, 1.85), cf = CFrame.new(0, 3.15, -1.4) })
+	add(v, "body", { size = Vector3.new(1.1, 0.3, 2.6), cf = CFrame.new(0, 2.3, 0), color = PALE })
+	add(v, "body", { size = Vector3.new(0.35, 0.6, 0.25), cf = CFrame.new(0, 3.6, 2.35) * CFrame.Angles(math.rad(-25), 0, 0), color = PALE })
+	-- Neck and head pivot at the shoulders: they drop to graze.
+	add(v, "head", { size = Vector3.new(0.65, 1.9, 0.75), cf = CFrame.new(0, 4.15, -1.95) * CFrame.Angles(math.rad(-28), 0, 0) })
+	add(v, "head", { size = Vector3.new(0.75, 0.8, 1.35), cf = CFrame.new(0, 4.95, -2.55) * CFrame.Angles(math.rad(12), 0, 0) })
+	add(v, "head", { size = Vector3.new(0.5, 0.45, 0.4), cf = CFrame.new(0, 4.8, -3.25), color = DARK })
+	for _, x in { -1, 1 } do
+		add(v, "head", { size = Vector3.new(0.15, 0.55, 0.32), cf = CFrame.new(x * 0.42, 5.4, -2.25) * CFrame.Angles(0, 0, math.rad(-x * 35)) })
+		local eye = { shape = Enum.PartType.Ball, size = Vector3.new(0.16, 0.16, 0.16), cf = CFrame.new(x * 0.38, 5.05, -2.85), color = Color3.fromRGB(10, 10, 10), mat = Enum.Material.Glass }
+		add(v, "head", eye)
+	end
+	if math.random() < 0.5 then
+		-- A stag: antlers.
+		for _, x in { -1, 1 } do
+			local base = CFrame.new(x * 0.25, 5.45, -2.4)
+			add(v, "head", { size = Vector3.new(0.12, 1.3, 0.12), cf = base * CFrame.Angles(math.rad(-15), 0, math.rad(-x * 25)) * CFrame.new(0, 0.6, 0), color = PALE })
+			add(v, "head", { size = Vector3.new(0.1, 0.7, 0.1), cf = base * CFrame.new(x * 0.4, 0.9, -0.2) * CFrame.Angles(math.rad(-40), 0, math.rad(-x * 10)), color = PALE })
+			add(v, "head", { size = Vector3.new(0.1, 0.6, 0.1), cf = base * CFrame.new(x * 0.6, 1.2, 0.2) * CFrame.Angles(math.rad(20), 0, math.rad(-x * 30)), color = PALE })
+		end
+	end
+	-- Legs, each pivoting at its hip: front left, front right, back left, back right.
+	local hips = { Vector3.new(-0.5, 2.5, -1.35), Vector3.new(0.5, 2.5, -1.35), Vector3.new(-0.5, 2.5, 1.35), Vector3.new(0.5, 2.5, 1.35) }
+	for i, hip in hips do
+		add(v, "leg" .. i, { size = Vector3.new(0.38, 1.3, 0.45), cf = CFrame.new(hip + Vector3.new(0, -0.55, 0)) })
+		add(v, "leg" .. i, { size = Vector3.new(0.2, 1.35, 0.24), cf = CFrame.new(hip + Vector3.new(0, -1.75, 0.05)) })
+		add(v, "leg" .. i, { size = Vector3.new(0.24, 0.18, 0.3), cf = CFrame.new(hip + Vector3.new(0, -2.42, -0.02)), color = DARK })
+	end
+end
+
+local function buildHare(v: Visual)
+	local fur = Color3.fromRGB(150, 128, 100)
+	add(v, "body", { shape = Enum.PartType.Ball, size = Vector3.new(1.05, 1.05, 1.05), cf = CFrame.new(0, 0.62, 0.05), color = fur })
+	add(v, "body", { shape = Enum.PartType.Ball, size = Vector3.new(1.1, 1.1, 1.1), cf = CFrame.new(0, 0.6, 0.45), color = fur })
+	add(v, "body", { shape = Enum.PartType.Ball, size = Vector3.new(0.38, 0.38, 0.38), cf = CFrame.new(0, 0.85, 1.0), color = PALE })
+	add(v, "body", { size = Vector3.new(0.6, 0.18, 0.9), cf = CFrame.new(0, 0.1, 0.5), color = fur })
+	add(v, "head", { shape = Enum.PartType.Ball, size = Vector3.new(0.68, 0.68, 0.68), cf = CFrame.new(0, 1.05, -0.45), color = fur })
+	add(v, "head", { shape = Enum.PartType.Ball, size = Vector3.new(0.12, 0.12, 0.12), cf = CFrame.new(0, 1.0, -0.8), color = Color3.fromRGB(70, 40, 40) })
+	for _, x in { -1, 1 } do
+		add(v, "head", { size = Vector3.new(0.13, 0.75, 0.26), cf = CFrame.new(x * 0.13, 1.6, -0.3) * CFrame.Angles(math.rad(20), 0, math.rad(-x * 8)), color = fur })
+		add(v, "head", { shape = Enum.PartType.Ball, size = Vector3.new(0.1, 0.1, 0.1), cf = CFrame.new(x * 0.24, 1.12, -0.66), color = Color3.fromRGB(10, 10, 10), mat = Enum.Material.Glass })
+		add(v, "leg1", { size = Vector3.new(0.14, 0.4, 0.16), cf = CFrame.new(x * 0.2, 0.2, -0.2), color = fur })
+	end
+end
+
+local function addVisual(root: Instance)
+	if not root:IsA("BasePart") or visuals[root] then
+		return
+	end
+	local kind = root:GetAttribute("Kind")
+	local model = Instance.new("Model")
+	model.Name = (if typeof(kind) == "string" then kind else "Animal") .. "Visual"
+	local v: Visual = {
+		root = root,
+		kind = if typeof(kind) == "string" then kind else "Deer",
+		model = model,
+		pieces = {},
+		cf = root.CFrame,
+		last = root.Position,
+		speed = 0,
+		phase = math.random() * 10,
+		graze = 0,
+		deadAt = nil,
+	}
+	if v.kind == "Hare" then
+		buildHare(v)
+	else
+		buildDeer(v)
+	end
+	model.Parent = folder
+	visuals[root] = v
+end
+
+local function removeVisual(root: Instance)
+	local v = visuals[root :: BasePart]
+	if v then
+		visuals[root :: BasePart] = nil
+		v.model:Destroy()
+	end
+end
+
+local NECK = { Deer = Vector3.new(0, 3.6, -1.5), Hare = Vector3.new(0, 0.9, -0.2) }
+local HIP_Y = { Deer = 2.5, Hare = 0.35 }
+
+local function animate(v: Visual, dt: number, t: number)
+	local root = v.root
+	local target = root.CFrame
+	v.cf = v.cf:Lerp(target, math.min(1, dt * 10))
+	local moved = Vector3.new(target.X - v.last.X, 0, target.Z - v.last.Z).Magnitude
+	v.last = target.Position
+	v.speed += ((moved / math.max(dt, 1e-3)) - v.speed) * math.min(1, dt * 6)
+
+	local state = root:GetAttribute("State")
+	if state == "Dead" and not v.deadAt then
+		v.deadAt = t
+	end
+	local grazeTarget = if state == "Graze" then 1 else 0
+	v.graze += (grazeTarget - v.graze) * math.min(1, dt * 2.5)
+	v.phase += dt * v.speed * (if v.kind == "Hare" then 0.9 else 0.55)
+
+	local base = v.cf
+	local fade = 0
+	if v.deadAt then
+		local e = t - v.deadAt
+		local fall = math.clamp(e / 0.5, 0, 1)
+		base = base * CFrame.Angles(0, 0, math.rad(88) * fall * fall)
+		fade = math.clamp((e - 1.2) / 1, 0, 1)
+	end
+
+	local bob = 0
+	if v.kind == "Hare" then
+		bob = if v.speed > 1 then math.abs(math.sin(v.phase * 2)) * 0.5 else 0
+	else
+		bob = if v.speed > 1 then math.abs(math.sin(v.phase * 2)) * 0.12 else math.sin(t * 1.3) * 0.02
+	end
+	local body = base * CFrame.new(0, bob, 0)
+	local neck: Vector3 = NECK[v.kind] or NECK.Deer
+	local pitch = -1.0 * v.graze + math.sin(t * 0.7) * 0.05
+	local yaw = math.sin(t * 0.4) * 0.15 * (1 - v.graze)
+	local headTurn = CFrame.new(neck) * CFrame.Angles(pitch, yaw, 0) * CFrame.new(-neck)
+	local hipY = HIP_Y[v.kind] or 2.5
+	local parts: { BasePart } = {}
+	local cframes: { CFrame } = {}
+	for _, pc in v.pieces do
+		local rel = pc.base
+		if pc.group == "head" then
+			rel = headTurn * rel
+		elseif string.sub(pc.group, 1, 3) == "leg" and v.kind == "Deer" then
+			local i = tonumber(string.sub(pc.group, 4)) or 1
+			local offset = if i == 1 or i == 4 then 0 else math.pi
+			local swing = math.sin(v.phase * 2 + offset) * math.clamp(v.speed / 8, 0, 1) * 0.7
+			local hip = Vector3.new(pc.base.X, hipY, if i <= 2 then -1.35 else 1.35)
+			rel = CFrame.new(hip) * CFrame.Angles(swing, 0, 0) * CFrame.new(-hip) * rel
+		end
+		table.insert(parts, pc.part)
+		table.insert(cframes, body * rel)
+		if fade > 0 then
+			pc.part.Transparency = fade
+		end
+	end
+	Workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+-- Live animals (not dead) for GatherController.
+function AnimalController.targets(): { BasePart }
+	local list = {}
+	for root, v in visuals do
+		if not v.deadAt and root:GetAttribute("State") ~= "Dead" then
+			table.insert(list, root)
+		end
+	end
+	return list
+end
+
+function AnimalController.radius(root: BasePart): number
+	local kind = root:GetAttribute("Kind")
+	return RADIUS[if typeof(kind) == "string" then kind else "Deer"] or 1.5
+end
+
+function AnimalController.modelOf(root: BasePart): Model?
+	local v = visuals[root]
+	return v and v.model
+end
+
+function AnimalController.init()
+	folder = Instance.new("Folder")
+	folder.Name = "AnimalVisuals"
+	folder.Parent = Workspace
+end
+
+function AnimalController.start()
+	task.spawn(function()
+		local animals = Workspace:WaitForChild("Animals", 60)
+		if not animals then
+			return
+		end
+		animals.ChildAdded:Connect(addVisual)
+		animals.ChildRemoved:Connect(removeVisual)
+		for _, child in animals:GetChildren() do
+			addVisual(child)
+		end
+	end)
+	RunService.RenderStepped:Connect(function(dt)
+		local t = os.clock()
+		for _, v in visuals do
+			animate(v, dt, t)
+		end
+	end)
+end
+
+return AnimalController
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">AtmosphereController</string>
               <string name="Source"><![CDATA[--!strict
@@ -15379,7 +16044,7 @@ return AtmosphereController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="92">
             <Properties>
               <string name="Name">BackpackController</string>
               <string name="Source"><![CDATA[--!strict
@@ -15827,7 +16492,7 @@ return BackpackController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="91">
+          <Item class="ModuleScript" referent="93">
             <Properties>
               <string name="Name">BuildController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16085,7 +16750,7 @@ return BuildController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="92">
+          <Item class="ModuleScript" referent="94">
             <Properties>
               <string name="Name">EndingController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16747,7 +17412,7 @@ return EndingController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="93">
+          <Item class="ModuleScript" referent="95">
             <Properties>
               <string name="Name">FeedbackController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16956,7 +17621,7 @@ return FeedbackController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="94">
+          <Item class="ModuleScript" referent="96">
             <Properties>
               <string name="Name">FxController</string>
               <string name="Source"><![CDATA[--!strict
@@ -17067,6 +17732,10 @@ local HANDLERS: { [string]: Handler } = {
 	Craft = at("Craft"),
 	Eat = at("Eat"),
 	Bandage = at("Bandage"),
+	Cook = at("Sizzle"),
+	AnimalHit = at("MonsterHit", function(p)
+		Effects.burst("ichor", p, nil, 0.6)
+	end),
 	-- THE VOICES: the light you followed was a trap.
 	LureSprung = at("Whispers", function(p)
 		Effects.burst("dust", p, nil, 0.8)
@@ -17095,14 +17764,14 @@ return FxController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="95">
+          <Item class="ModuleScript" referent="97">
             <Properties>
               <string name="Name">GatherController</string>
               <string name="Source"><![CDATA[--!strict
 -- GatherController: finds the nearest gatherable thing (tree, rock, fibre
--- bush) or monster, outlines it, shows a hint, and while the gather input is
--- held asks the server to hit it. A monster in reach always takes priority:
--- the same button chops a tree and fights back. Works the same on every device:
+-- bush), monster or animal, outlines it, shows a hint, and while the gather
+-- input is held asks the server to hit it. A monster in reach always takes
+-- priority, then an animal: the same button chops a tree, hunts and fights. Works the same on every device:
 --   PC: hold left mouse   Gamepad: hold R2   Touch: hold the GATHER button
 
 local CollectionService = game:GetService("CollectionService")
@@ -17122,6 +17791,7 @@ local InventoryClient = require(script.Parent.InventoryClient)
 local Audio = require(script.Parent.Parent.Audio)
 local UI = require(script.Parent.Parent.UI)
 local MonsterController = require(script.Parent.MonsterController)
+local AnimalController = require(script.Parent.AnimalController)
 local PoseController = require(script.Parent.PoseController)
 local MonsterTypes = require(Shared.MonsterTypes)
 
@@ -17187,6 +17857,19 @@ local function findMonster(root: BasePart): BasePart?
 	return best
 end
 
+local function findAnimal(root: BasePart): BasePart?
+	local best: BasePart?, bestDist = nil, math.huge
+	for _, a in AnimalController.targets() do
+		local reach = Config.Monsters.PlayerReach + AnimalController.radius(a) - 0.5
+		local offset = root.Position - a.Position
+		local d = Vector3.new(offset.X, 0, offset.Z).Magnitude
+		if d <= reach and math.abs(offset.Y) < 12 and d < bestDist then
+			best, bestDist = a, d
+		end
+	end
+	return best
+end
+
 local overlapParams = OverlapParams.new()
 overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -17194,6 +17877,10 @@ local function findTarget(root: BasePart): (Instance?, string?)
 	local monster = findMonster(root)
 	if monster then
 		return monster, "Monster"
+	end
+	local animal = findAnimal(root)
+	if animal then
+		return animal, "Animal"
 	end
 	local params = overlapParams
 	params.FilterDescendantsInstances = { player.Character :: Instance, Workspace.Terrain }
@@ -17233,6 +17920,13 @@ local function updateHint()
 	local remaining = target:GetAttribute("Remaining")
 	local left = if typeof(remaining) == "number" then string.format("  ·  %d left", remaining) else ""
 	local kind = targetKind :: string
+	if kind == "Animal" then
+		local name = string.lower((target:GetAttribute("Kind") or "animal") :: string)
+		local weapon = if InventoryClient.count("Spear") > 0 then "" else "  ·  a Spear makes this much easier"
+		hintLabel.Text = string.format("%s: Hunt the %s%s", key, name, weapon)
+		hintLabel.Visible = true
+		return
+	end
 	if kind == "Monster" then
 		local name = (target:GetAttribute("DisplayName") or "it") :: string
 		local weapon = if InventoryClient.count("Spear") > 0 then "" else "  ·  craft a Spear to hit harder"
@@ -17336,6 +18030,9 @@ function GatherController.start()
 				if newKind == "Monster" then
 					highlight.Adornee = MonsterController.modelOf(newTarget :: BasePart)
 					highlight.OutlineColor = Color3.fromRGB(255, 90, 80)
+				elseif newKind == "Animal" then
+					highlight.Adornee = AnimalController.modelOf(newTarget :: BasePart)
+					highlight.OutlineColor = Color3.fromRGB(255, 200, 120)
 				else
 					highlight.Adornee = target
 					highlight.OutlineColor = Color3.fromRGB(255, 220, 150)
@@ -17346,13 +18043,15 @@ function GatherController.start()
 
 		if holding and target and targetKind and not InventoryClient.building then
 			local now = os.clock()
-			if targetKind == "Monster" then
+			if targetKind == "Monster" or targetKind == "Animal" then
 				local M = Config.Monsters
 				local interval = if InventoryClient.count("Spear") > 0 then M.SpearInterval else M.HandInterval
 				if now - lastSent >= interval then
 					lastSent = now
 					attackRemote:FireServer(target)
-					MonsterController.noteHit(target :: BasePart)
+					if targetKind == "Monster" then
+						MonsterController.noteHit(target :: BasePart)
+					end
 					PoseController.predictSwing("Monster")
 					Audio.play("Swing", nil, 0.8)
 				end
@@ -17372,7 +18071,235 @@ return GatherController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="96">
+          <Item class="ModuleScript" referent="98">
+            <Properties>
+              <string name="Name">GuideController</string>
+              <string name="Source"><![CDATA[--!strict
+-- GuideController: first-day goals for new players (level 1-2).
+--
+-- A short checklist on the left of the screen that ticks itself off from
+-- what the client can already see (your backpack, the clock, the fire), so
+-- someone who has never played knows what to do before the first night.
+-- It only guides: nothing here is rewarded or sent to the server.
+-- It goes away by itself after the first night, or with its ✕.
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local UI = require(script.Parent.Parent.UI)
+local InventoryClient = require(script.Parent.InventoryClient)
+
+local C = UI.Colors
+local GuideController = {}
+
+local player = Players.LocalPlayer
+
+local SHOW_BELOW_LEVEL = 3
+
+type Step = {
+	text: () -> string,
+	hint: string,
+	done: () -> boolean,
+}
+
+local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local sawNightAtFire = false
+
+local function count(id: string): number
+	return InventoryClient.count(id)
+end
+
+local STEPS: { Step } = {
+	{
+		text = function()
+			return string.format("Gather wood (%d/6)", math.min(count("Wood"), 6))
+		end,
+		hint = if touch then "Walk up to a tree and hold GATHER." else "Walk up to a tree and hold the mouse button.",
+		done = function()
+			return count("Wood") >= 6 or count("Spear") > 0
+		end,
+	},
+	{
+		text = function()
+			return string.format("Stone and fiber (%d/2, %d/2)", math.min(count("Stone"), 2), math.min(count("Fiber"), 2))
+		end,
+		hint = "Grey rocks give stone. Green bushes give fiber.",
+		done = function()
+			return (count("Stone") >= 2 and count("Fiber") >= 2) or count("Spear") > 0
+		end,
+	},
+	{
+		text = function()
+			return "Craft a spear"
+		end,
+		hint = if touch then "Open the backpack, then the Craft tab." else "Press B, then the Craft tab.",
+		done = function()
+			return count("Spear") > 0
+		end,
+	},
+	{
+		text = function()
+			return "Find something to eat"
+		end,
+		hint = "Red bushes have berries. Deer and hares give meat.",
+		done = function()
+			return count("Berries") > 0 or count("CannedFood") > 0 or count("RawMeat") > 0 or count("CookedMeat") > 0
+		end,
+	},
+	{
+		text = function()
+			return "Be at the fire when night falls"
+		end,
+		hint = "The fire keeps you warm, sane and seen. The dark doesn't.",
+		done = function()
+			if Workspace:GetAttribute("Phase") == "Night" and player:GetAttribute("NearFire") == true then
+				sawNightAtFire = true
+			end
+			return sawNightAtFire or ((Workspace:GetAttribute("Day") or 1) :: number) >= 2
+		end,
+	},
+	{
+		text = function()
+			return "Survive the first night"
+		end,
+		hint = "Stay together. Keep your light on. Never follow the voices.",
+		done = function()
+			return ((Workspace:GetAttribute("Day") or 1) :: number) >= 2
+		end,
+	},
+}
+
+local gui: ScreenGui
+local panel: Frame
+local rows: { { frame: Frame, tick: TextLabel, title: TextLabel, hint: TextLabel } } = {}
+local dismissed = false
+local finished = false
+
+local function build()
+	gui = UI.make("ScreenGui", {
+		Name = "FirstDay",
+		ResetOnSpawn = false,
+		Enabled = false,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	UI.autoScale(gui)
+	panel = UI.make("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 18, 0.5, -30),
+		Size = UDim2.fromOffset(270, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = C.panel,
+		BackgroundTransparency = 0.35,
+		Parent = gui,
+	}, {
+		UI.corner(10),
+		UI.padding(10),
+		UI.make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }),
+	})
+	local head = UI.make("Frame", { Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, LayoutOrder = 0, Parent = panel })
+	UI.label({
+		Size = UDim2.new(1, -30, 1, 0),
+		Text = "YOUR FIRST DAY",
+		FontFace = UI.Fonts.bold,
+		TextSize = 13,
+		TextColor3 = C.accent,
+		Parent = head,
+	})
+	local close = UI.button({
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(24, 22),
+		Text = "✕",
+		TextSize = 12,
+		BackgroundColor3 = C.panelLight,
+		Parent = head,
+	})
+	close.Activated:Connect(function()
+		dismissed = true
+		gui.Enabled = false
+	end)
+	for i, _ in STEPS do
+		local frame = UI.make("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, LayoutOrder = i, Parent = panel })
+		local tick = UI.label({ Size = UDim2.fromOffset(18, 18), Text = "○", TextSize = 14, TextColor3 = C.dim, Parent = frame })
+		local title = UI.label({ Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -22, 0, 18), Text = "", TextSize = 13, FontFace = UI.Fonts.bold, Parent = frame })
+		local hint = UI.label({
+			Position = UDim2.fromOffset(22, 17),
+			Size = UDim2.new(1, -22, 0, 15),
+			Text = "",
+			TextSize = 11,
+			TextColor3 = C.dim,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = frame,
+		})
+		rows[i] = { frame = frame, tick = tick, title = title, hint = hint }
+	end
+end
+
+local function refresh()
+	if dismissed or finished then
+		return
+	end
+	local level = player:GetAttribute("Level")
+	local new = typeof(level) == "number" and level < SHOW_BELOW_LEVEL
+	if not new or Workspace:GetAttribute("Completed") == true then
+		gui.Enabled = false
+		return
+	end
+	gui.Enabled = true
+	local current: number? = nil
+	local all = true
+	for i, step in STEPS do
+		local row = rows[i]
+		local ok = step.done()
+		row.title.Text = step.text()
+		row.tick.Text = if ok then "✓" else "○"
+		row.tick.TextColor3 = if ok then C.good else C.dim
+		row.title.TextColor3 = if ok then C.dim else C.text
+		if not ok and not current then
+			current = i
+		end
+		all = all and ok
+	end
+	-- Only the next unfinished step shows its hint, so it reads at a glance.
+	for i, row in rows do
+		row.hint.Text = if i == current then STEPS[i].hint else ""
+		row.frame.Size = UDim2.new(1, 0, 0, if i == current then 34 else 20)
+	end
+	if all then
+		finished = true
+		task.delay(4, function()
+			TweenService:Create(panel, TweenInfo.new(1.5), { BackgroundTransparency = 1 }):Play()
+			for _, d in panel:GetDescendants() do
+				if d:IsA("TextLabel") or d:IsA("TextButton") then
+					TweenService:Create(d, TweenInfo.new(1.5), { TextTransparency = 1 }):Play()
+				end
+			end
+			task.wait(1.6)
+			gui.Enabled = false
+		end)
+	end
+end
+
+function GuideController.init()
+	build()
+end
+
+function GuideController.start()
+	InventoryClient.BackpackChanged:Connect(refresh)
+	player:GetAttributeChangedSignal("Level"):Connect(refresh)
+	player:GetAttributeChangedSignal("NearFire"):Connect(refresh)
+	Workspace:GetAttributeChangedSignal("Phase"):Connect(refresh)
+	Workspace:GetAttributeChangedSignal("Day"):Connect(refresh)
+	refresh()
+end
+
+return GuideController
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="99">
             <Properties>
               <string name="Name">HUDController</string>
               <string name="Source"><![CDATA[--!strict
@@ -18029,7 +18956,7 @@ return HUDController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="97">
+          <Item class="ModuleScript" referent="100">
             <Properties>
               <string name="Name">InputController</string>
               <string name="Source"><![CDATA[--!strict
@@ -18105,7 +19032,7 @@ return InputController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="98">
+          <Item class="ModuleScript" referent="101">
             <Properties>
               <string name="Name">InventoryClient</string>
               <string name="Source"><![CDATA[--!strict
@@ -18182,7 +19109,7 @@ return InventoryClient
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="99">
+          <Item class="ModuleScript" referent="102">
             <Properties>
               <string name="Name">LoreController</string>
               <string name="Source"><![CDATA[--!strict
@@ -18434,7 +19361,7 @@ return LoreController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="100">
+          <Item class="ModuleScript" referent="103">
             <Properties>
               <string name="Name">MonsterController</string>
               <string name="Source"><![CDATA[--!strict
@@ -19119,7 +20046,7 @@ return MonsterController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="101">
+          <Item class="ModuleScript" referent="104">
             <Properties>
               <string name="Name">PoseController</string>
               <string name="Source"><![CDATA[--!strict
@@ -19460,7 +20387,7 @@ return PoseController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="102">
+          <Item class="ModuleScript" referent="105">
             <Properties>
               <string name="Name">ProgressionController</string>
               <string name="Source"><![CDATA[--!strict
@@ -19537,6 +20464,7 @@ local STAT_LABELS = {
 	{ "MissionsCompleted", "Missions completed" },
 	{ "Trades", "Trades with players" },
 	{ "CluesFound", "Signal sources found" },
+	{ "Hunted", "Animals hunted" },
 	{ "PagesFound", "Diary pages found" },
 	{ "PlacesFound", "Places discovered" },
 	{ "Escapes", "Times rescued by helicopter" },
@@ -20175,7 +21103,7 @@ return ProgressionController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="103">
+          <Item class="ModuleScript" referent="106">
             <Properties>
               <string name="Name">ScareController</string>
               <string name="Source"><![CDATA[--!strict
@@ -20740,7 +21668,7 @@ return ScareController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="104">
+          <Item class="ModuleScript" referent="107">
             <Properties>
               <string name="Name">SettingsController</string>
               <string name="Source"><![CDATA[--!strict
@@ -21148,7 +22076,7 @@ return SettingsController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="105">
+          <Item class="ModuleScript" referent="108">
             <Properties>
               <string name="Name">ShopController</string>
               <string name="Source"><![CDATA[--!strict
@@ -21355,7 +22283,7 @@ return ShopController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="106">
+          <Item class="ModuleScript" referent="109">
             <Properties>
               <string name="Name">SocialController</string>
               <string name="Source"><![CDATA[--!strict
@@ -21938,7 +22866,7 @@ return SocialController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="107">
+          <Item class="ModuleScript" referent="110">
             <Properties>
               <string name="Name">SoundscapeController</string>
               <string name="Source"><![CDATA[--!strict
@@ -22150,7 +23078,7 @@ return SoundscapeController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="108">
+          <Item class="ModuleScript" referent="111">
             <Properties>
               <string name="Name">TeammateController</string>
               <string name="Source"><![CDATA[--!strict
@@ -22658,7 +23586,7 @@ return TeammateController
             </Properties>
           </Item>
         </Item>
-        <Item class="ModuleScript" referent="109">
+        <Item class="ModuleScript" referent="112">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[--!strict
@@ -22943,7 +23871,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="110">
+        <Item class="LocalScript" referent="113">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -22982,6 +23910,8 @@ local PoseController = require(Controllers.PoseController)
 local ScareController = require(Controllers.ScareController)
 local LoreController = require(Controllers.LoreController)
 local EndingController = require(Controllers.EndingController)
+local GuideController = require(Controllers.GuideController)
+local AnimalController = require(Controllers.AnimalController)
 
 local all = {
 	AtmosphereController,
@@ -23004,6 +23934,8 @@ local all = {
 	ScareController,
 	LoreController,
 	EndingController,
+	GuideController,
+	AnimalController,
 }
 
 for _, controller in all do
@@ -23015,7 +23947,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="111">
+        <Item class="ModuleScript" referent="114">
           <Properties>
             <string name="Name">MonsterModels</string>
             <string name="Source"><![CDATA[--!strict
@@ -23847,7 +24779,7 @@ return MonsterModels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="112">
+        <Item class="ModuleScript" referent="115">
           <Properties>
             <string name="Name">UI</string>
             <string name="Source"><![CDATA[--!strict
@@ -24013,7 +24945,7 @@ return UI
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="113">
+  <Item class="Workspace" referent="116">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
@@ -24021,7 +24953,7 @@ return UI
       <int name="StreamingMinRadius">128</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="Terrain" referent="114">
+    <Item class="Terrain" referent="117">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

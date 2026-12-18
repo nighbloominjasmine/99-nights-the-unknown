@@ -72,6 +72,7 @@ local STAT_LABELS = {
 	{ "MissionsCompleted", "Missions completed" },
 	{ "Trades", "Trades with players" },
 	{ "CluesFound", "Signal sources found" },
+	{ "Hunted", "Animals hunted" },
 	{ "PagesFound", "Diary pages found" },
 	{ "PlacesFound", "Places discovered" },
 	{ "Escapes", "Times rescued by helicopter" },

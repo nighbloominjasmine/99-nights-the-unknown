@@ -267,7 +267,7 @@ local function craft(player: Player, recipeId: unknown)
 	sync(player)
 	notify:FireClient(player, { text = "Crafted " .. nameOf(recipe.output) .. ".", kind = "success" })
 	Stats.add(player, "ItemsCrafted", recipe.amount)
-	Fx.emitTo(player, "Craft")
+	Fx.emitTo(player, if recipe.output == "CookedMeat" then "Cook" else "Craft")
 end
 
 local function nearStorage(player: Player): boolean

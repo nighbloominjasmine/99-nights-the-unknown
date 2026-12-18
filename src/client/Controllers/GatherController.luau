@@ -1,8 +1,8 @@
 --!strict
 -- GatherController: finds the nearest gatherable thing (tree, rock, fibre
--- bush) or monster, outlines it, shows a hint, and while the gather input is
--- held asks the server to hit it. A monster in reach always takes priority:
--- the same button chops a tree and fights back. Works the same on every device:
+-- bush), monster or animal, outlines it, shows a hint, and while the gather
+-- input is held asks the server to hit it. A monster in reach always takes
+-- priority, then an animal: the same button chops a tree, hunts and fights. Works the same on every device:
 --   PC: hold left mouse   Gamepad: hold R2   Touch: hold the GATHER button
 
 local CollectionService = game:GetService("CollectionService")
@@ -22,6 +22,7 @@ local InventoryClient = require(script.Parent.InventoryClient)
 local Audio = require(script.Parent.Parent.Audio)
 local UI = require(script.Parent.Parent.UI)
 local MonsterController = require(script.Parent.MonsterController)
+local AnimalController = require(script.Parent.AnimalController)
 local PoseController = require(script.Parent.PoseController)
 local MonsterTypes = require(Shared.MonsterTypes)
 
@@ -87,6 +88,19 @@ local function findMonster(root: BasePart): BasePart?
 	return best
 end
 
+local function findAnimal(root: BasePart): BasePart?
+	local best: BasePart?, bestDist = nil, math.huge
+	for _, a in AnimalController.targets() do
+		local reach = Config.Monsters.PlayerReach + AnimalController.radius(a) - 0.5
+		local offset = root.Position - a.Position
+		local d = Vector3.new(offset.X, 0, offset.Z).Magnitude
+		if d <= reach and math.abs(offset.Y) < 12 and d < bestDist then
+			best, bestDist = a, d
+		end
+	end
+	return best
+end
+
 local overlapParams = OverlapParams.new()
 overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -94,6 +108,10 @@ local function findTarget(root: BasePart): (Instance?, string?)
 	local monster = findMonster(root)
 	if monster then
 		return monster, "Monster"
+	end
+	local animal = findAnimal(root)
+	if animal then
+		return animal, "Animal"
 	end
 	local params = overlapParams
 	params.FilterDescendantsInstances = { player.Character :: Instance, Workspace.Terrain }
@@ -133,6 +151,13 @@ local function updateHint()
 	local remaining = target:GetAttribute("Remaining")
 	local left = if typeof(remaining) == "number" then string.format("  ·  %d left", remaining) else ""
 	local kind = targetKind :: string
+	if kind == "Animal" then
+		local name = string.lower((target:GetAttribute("Kind") or "animal") :: string)
+		local weapon = if InventoryClient.count("Spear") > 0 then "" else "  ·  a Spear makes this much easier"
+		hintLabel.Text = string.format("%s: Hunt the %s%s", key, name, weapon)
+		hintLabel.Visible = true
+		return
+	end
 	if kind == "Monster" then
 		local name = (target:GetAttribute("DisplayName") or "it") :: string
 		local weapon = if InventoryClient.count("Spear") > 0 then "" else "  ·  craft a Spear to hit harder"
@@ -236,6 +261,9 @@ function GatherController.start()
 				if newKind == "Monster" then
 					highlight.Adornee = MonsterController.modelOf(newTarget :: BasePart)
 					highlight.OutlineColor = Color3.fromRGB(255, 90, 80)
+				elseif newKind == "Animal" then
+					highlight.Adornee = AnimalController.modelOf(newTarget :: BasePart)
+					highlight.OutlineColor = Color3.fromRGB(255, 200, 120)
 				else
 					highlight.Adornee = target
 					highlight.OutlineColor = Color3.fromRGB(255, 220, 150)
@@ -246,13 +274,15 @@ function GatherController.start()
 
 		if holding and target and targetKind and not InventoryClient.building then
 			local now = os.clock()
-			if targetKind == "Monster" then
+			if targetKind == "Monster" or targetKind == "Animal" then
 				local M = Config.Monsters
 				local interval = if InventoryClient.count("Spear") > 0 then M.SpearInterval else M.HandInterval
 				if now - lastSent >= interval then
 					lastSent = now
 					attackRemote:FireServer(target)
-					MonsterController.noteHit(target :: BasePart)
+					if targetKind == "Monster" then
+						MonsterController.noteHit(target :: BasePart)
+					end
 					PoseController.predictSwing("Monster")
 					Audio.play("Swing", nil, 0.8)
 				end

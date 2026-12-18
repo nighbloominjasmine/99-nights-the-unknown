@@ -831,13 +831,23 @@ end
 -- Player attacks
 ------------------------------------------------------------------------------
 
+-- Attacks on things that aren't monsters (AnimalService's deer and hares).
+local otherAttack: ((Player, BasePart) -> boolean)? = nil
+
 local function onPlayerAttack(player: Player, target: unknown)
 	if typeof(target) ~= "Instance" or not target:IsA("BasePart") or not attackLimiter:allow(player) or Damage.isDown(player) then
 		return
 	end
 	local m = monsters[target]
+	if not m then
+		local other = otherAttack
+		if other then
+			other(player, target)
+		end
+		return
+	end
 	local root = rootOf(player)
-	if not m or not root or m.leaving then
+	if not root or m.leaving then
 		return
 	end
 	if m.kind.lure and m.root:GetAttribute("Revealed") ~= true then
@@ -1060,6 +1070,12 @@ function MonsterService.ambush(kindId: string, center: Vector3, minR: number, ma
 		m.brain.modeUntil = os.clock() + 60
 	end
 	return true
+end
+
+-- Lets another service handle Attack requests aimed at its own targets
+-- (the request is already rate limited and the attacker isn't downed).
+function MonsterService.onOtherAttack(handler: (Player, BasePart) -> boolean)
+	otherAttack = handler
 end
 
 -- Every monster fades away (the helicopter has gone; the forest is quiet).

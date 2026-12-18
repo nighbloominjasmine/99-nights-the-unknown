@@ -49,6 +49,7 @@ Achievements.list = {
 	{ id = "Escaped", name = "Extraction", description = "Be on the helicopter when it leaves on day 100.", stat = "Escapes", goal = 1, xp = 2500 },
 	{ id = "LeftBehind", name = "Part of the Forest", description = "Miss the helicopter.", stat = "LeftBehind", goal = 1, xp = 100, secret = true },
 	{ id = "Followed", name = "You Followed the Voices", description = "Follow the light all the way.", stat = "LuresFollowed", goal = 1, xp = 150, secret = true },
+	{ id = "Provider", name = "Living Off the Land", description = "Hunt 10 animals.", stat = "Hunted", goal = 10, xp = 250 },
 	{ id = "Unbroken", name = "Unbroken", description = "Bring your sanity back from under 10%.", stat = "SanityRecovered", goal = 1, xp = 150 },
 } :: { Def }
 

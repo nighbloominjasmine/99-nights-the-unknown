@@ -58,6 +58,7 @@ Progression.Rewards = {
 	Gather = 1, -- per item
 	Clue = 60,
 	RunComplete = 2000,
+	Hunt = 12, -- a deer or a hare
 	Page = 120, -- a diary page found for the first time
 	Place = 80, -- a place discovered for the first time
 	Escape = 1500, -- on the helicopter on day 100

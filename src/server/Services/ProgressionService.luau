@@ -50,6 +50,7 @@ local XP_PER_STAT: { [string]: number } = {
 	Kills_Mimic = R.KillMimic,
 	KingsSlain = R.KillKing,
 	CluesFound = R.Clue,
+	Hunted = R.Hunt,
 }
 
 local REASONS: { [string]: string } = {
@@ -60,6 +61,7 @@ local REASONS: { [string]: string } = {
 	Kills_Mimic = "Killed a Mimic",
 	KingsSlain = "The Forest King falls",
 	CluesFound = "Found a signal source",
+	Hunted = "Hunting",
 }
 
 -- Stats reported before a profile finished loading.

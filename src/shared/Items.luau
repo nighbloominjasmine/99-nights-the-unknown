@@ -26,6 +26,8 @@ local list: { ItemDef } = {
 	{ id = "Bandage", name = "Bandage", description = "Restores 35 health.", kind = "medical", stack = 10, color = Color3.fromRGB(230, 225, 215), heal = 35 },
 	{ id = "HerbalTea", name = "Herbal Tea", description = "Bitter and hot. Steadies your mind. +30 sanity, +8 hunger.", kind = "food", stack = 5, color = Color3.fromRGB(150, 170, 90), hunger = 8, calm = 30 },
 	{ id = "Pills", name = "Calming Pills", description = "From the station's medical cabinet. +55 sanity.", kind = "medical", stack = 5, color = Color3.fromRGB(200, 220, 240), calm = 55 },
+	{ id = "RawMeat", name = "Raw Meat", description = "From a deer or a hare. Barely edible raw (+6 hunger). Cook it at the fire.", kind = "food", stack = 10, color = Color3.fromRGB(170, 70, 70), hunger = 6 },
+	{ id = "CookedMeat", name = "Cooked Meat", description = "Hot, smoky, real food. +45 hunger.", kind = "food", stack = 10, color = Color3.fromRGB(130, 80, 50), hunger = 45 },
 	{ id = "Battery", name = "Battery", description = "Restores 60% flashlight charge.", kind = "power", stack = 5, color = Color3.fromRGB(240, 210, 90), battery = 60 },
 	{ id = "StoneAxe", name = "Stone Axe", description = "Chop faster and get double wood.", kind = "tool", stack = 1, color = Color3.fromRGB(110, 90, 70), gatherBonus = "Tree" },
 	{ id = "StonePickaxe", name = "Stone Pickaxe", description = "Mine faster and get double stone.", kind = "tool", stack = 1, color = Color3.fromRGB(100, 100, 110), gatherBonus = "Rock" },

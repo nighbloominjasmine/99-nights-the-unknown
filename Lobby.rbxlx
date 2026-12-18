@@ -221,6 +221,7 @@ Achievements.list = {
 	{ id = "Escaped", name = "Extraction", description = "Be on the helicopter when it leaves on day 100.", stat = "Escapes", goal = 1, xp = 2500 },
 	{ id = "LeftBehind", name = "Part of the Forest", description = "Miss the helicopter.", stat = "LeftBehind", goal = 1, xp = 100, secret = true },
 	{ id = "Followed", name = "You Followed the Voices", description = "Follow the light all the way.", stat = "LuresFollowed", goal = 1, xp = 150, secret = true },
+	{ id = "Provider", name = "Living Off the Land", description = "Hunt 10 animals.", stat = "Hunted", goal = 10, xp = 250 },
 	{ id = "Unbroken", name = "Unbroken", description = "Bring your sanity back from under 10%.", stat = "SanityRecovered", goal = 1, xp = 150 },
 } :: { Def }
 
@@ -1272,6 +1273,8 @@ local list: { ItemDef } = {
 	{ id = "Bandage", name = "Bandage", description = "Restores 35 health.", kind = "medical", stack = 10, color = Color3.fromRGB(230, 225, 215), heal = 35 },
 	{ id = "HerbalTea", name = "Herbal Tea", description = "Bitter and hot. Steadies your mind. +30 sanity, +8 hunger.", kind = "food", stack = 5, color = Color3.fromRGB(150, 170, 90), hunger = 8, calm = 30 },
 	{ id = "Pills", name = "Calming Pills", description = "From the station's medical cabinet. +55 sanity.", kind = "medical", stack = 5, color = Color3.fromRGB(200, 220, 240), calm = 55 },
+	{ id = "RawMeat", name = "Raw Meat", description = "From a deer or a hare. Barely edible raw (+6 hunger). Cook it at the fire.", kind = "food", stack = 10, color = Color3.fromRGB(170, 70, 70), hunger = 6 },
+	{ id = "CookedMeat", name = "Cooked Meat", description = "Hot, smoky, real food. +45 hunger.", kind = "food", stack = 10, color = Color3.fromRGB(130, 80, 50), hunger = 45 },
 	{ id = "Battery", name = "Battery", description = "Restores 60% flashlight charge.", kind = "power", stack = 5, color = Color3.fromRGB(240, 210, 90), battery = 60 },
 	{ id = "StoneAxe", name = "Stone Axe", description = "Chop faster and get double wood.", kind = "tool", stack = 1, color = Color3.fromRGB(110, 90, 70), gatherBonus = "Tree" },
 	{ id = "StonePickaxe", name = "Stone Pickaxe", description = "Mine faster and get double stone.", kind = "tool", stack = 1, color = Color3.fromRGB(100, 100, 110), gatherBonus = "Rock" },
@@ -3243,6 +3246,7 @@ Progression.Rewards = {
 	Gather = 1, -- per item
 	Clue = 60,
 	RunComplete = 2000,
+	Hunt = 12, -- a deer or a hare
 	Page = 120, -- a diary page found for the first time
 	Place = 80, -- a place discovered for the first time
 	Escape = 1500, -- on the helicopter on day 100
@@ -3498,6 +3502,7 @@ local list: { Recipe } = {
 	{ id = "Spear", output = "Spear", amount = 1, cost = { Wood = 4, Stone = 2, Fiber = 2 }, nearFire = false },
 	{ id = "Bandage", output = "Bandage", amount = 1, cost = { Fiber = 3 }, nearFire = false },
 	{ id = "Battery", output = "Battery", amount = 1, cost = { Scrap = 3, Fiber = 1 }, nearFire = true },
+	{ id = "CookedMeat", output = "CookedMeat", amount = 1, cost = { RawMeat = 1 }, nearFire = true },
 	{ id = "HerbalTea", output = "HerbalTea", amount = 1, cost = { Berries = 2, Fiber = 2 }, nearFire = true },
 }
 
