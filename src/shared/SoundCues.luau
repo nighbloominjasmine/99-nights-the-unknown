@@ -67,6 +67,16 @@ SoundCues.list = {
 	CampfireLoop = cue("CampfireLoop", "Ambience", 0.5, { 0.95, 1.05 }, 45, nil, true),
 	Flashlight = cue("FlashlightClick", "SFX", 0.4, { 0.95, 1.05 }, 30),
 	Rescue = cue("Rescue", "SFX", 0.7, { 1, 1 }, 80),
+	PageTurn = cue("PageTurn", "UI", 0.7, { 0.95, 1.05 }),
+	Sizzle = cue("Sizzle", "SFX", 0.5, { 0.95, 1.05 }, 40),
+	-- The ending
+	HelicopterLoop = cue("HelicopterLoop", "SFX", 1, { 1, 1 }, 900, nil, true),
+	HelicopterAway = cue("HelicopterAway", "SFX", 1, { 1, 1 }, 900),
+	Flare = cue("Flare", "SFX", 0.9, { 0.95, 1.05 }, 400),
+	RadioCall = cue("RadioCall", "SFX", 0.8, { 1, 1 }),
+	-- Sanity and the voices
+	Whispers = cue("Whispers", "Voice", 0.6, { 0.9, 1.1 }, 70),
+	WispLoop = cue("WispLoop", "Voice", 0.5, { 0.95, 1.05 }, 80, nil, true),
 	-- Combat
 	Swing = cue("Swing", "SFX", 0.5, { 0.9, 1.15 }, 60),
 	MonsterHit = fb(cue("MonsterHit", "SFX", 0.8, { 0.9, 1.1 }, 120, BUILTIN.Thud), { 0.9, 1.15 }),

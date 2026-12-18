@@ -242,6 +242,43 @@ local LOOT: { [string]: { LootRoll } } = {
 		{ item = "CannedFood", chance = 0.25, min = 1, max = 1 },
 		{ item = "Bandage", chance = 0.15, min = 1, max = 1 },
 	},
+	-- The far places (Landmarks): further away, better finds.
+	Facility = {
+		{ item = "Battery", chance = 0.6, min = 1, max = 2 },
+		{ item = "Bandage", chance = 0.5, min = 1, max = 2 },
+		{ item = "Pills", chance = 0.45, min = 1, max = 1 },
+		{ item = "Scrap", chance = 0.6, min = 2, max = 4 },
+	},
+	Military = {
+		{ item = "CannedFood", chance = 0.7, min = 1, max = 2 },
+		{ item = "Scrap", chance = 0.8, min = 2, max = 5 },
+		{ item = "Battery", chance = 0.45, min = 1, max = 1 },
+		{ item = "Bandage", chance = 0.4, min = 1, max = 2 },
+	},
+	Ruins = {
+		{ item = "Stone", chance = 0.8, min = 3, max = 6 },
+		{ item = "Fiber", chance = 0.5, min = 2, max = 3 },
+		{ item = "HerbalTea", chance = 0.35, min = 1, max = 1 },
+		{ item = "Bandage", chance = 0.25, min = 1, max = 1 },
+	},
+	Tunnel = {
+		{ item = "Scrap", chance = 0.9, min = 2, max = 4 },
+		{ item = "Battery", chance = 0.5, min = 1, max = 1 },
+		{ item = "CannedFood", chance = 0.35, min = 1, max = 1 },
+	},
+	Cave = {
+		{ item = "Stone", chance = 0.7, min = 2, max = 5 },
+		{ item = "CannedFood", chance = 0.45, min = 1, max = 2 },
+		{ item = "Battery", chance = 0.35, min = 1, max = 1 },
+		{ item = "Pills", chance = 0.25, min = 1, max = 1 },
+	},
+	Territory = {
+		{ item = "Bandage", chance = 0.6, min = 1, max = 2 },
+		{ item = "CannedFood", chance = 0.6, min = 1, max = 2 },
+		{ item = "Battery", chance = 0.5, min = 1, max = 2 },
+		{ item = "Pills", chance = 0.35, min = 1, max = 1 },
+		{ item = "Scrap", chance = 0.5, min = 2, max = 3 },
+	},
 }
 
 local CRATE_FULL = Color3.fromRGB(96, 78, 56)

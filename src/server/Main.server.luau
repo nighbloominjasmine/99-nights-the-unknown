@@ -32,6 +32,9 @@ local MonetizationService = require(Services.MonetizationService)
 local AntiCheatService = require(Services.AntiCheatService)
 local LobbyLink = require(Services.LobbyLink)
 local HeldItemService = require(Services.HeldItemService)
+local LoreService = require(Services.LoreService)
+local EndingService = require(Services.EndingService)
+local VoicesService = require(Services.VoicesService)
 
 -- Prefer the current API; fall back to the older name on engines without it.
 local function loadCharacter(player: Player)
@@ -60,6 +63,9 @@ ProgressionService.init()
 MonetizationService.init()
 AntiCheatService.init()
 LobbyLink.init()
+LoreService.init()
+EndingService.init(mapInfo)
+VoicesService.init(mapInfo)
 EventDirector.init(mapInfo)
 
 SurvivalService.start()
@@ -76,6 +82,8 @@ ProgressionService.start() -- before DataService, so it hears every Loaded
 MonetizationService.start() -- same
 AntiCheatService.start()
 LobbyLink.start()
+LoreService.start()
+EndingService.start()
 DataService.start()
 EventDirector.start()
 DayNightService.start()

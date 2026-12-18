@@ -195,7 +195,14 @@ local function useItem(player: Player, id: unknown)
 		return
 	end
 
-	if def.hunger then
+	if def.calm then
+		local calmed = SurvivalService.calm(player, def.calm)
+		local fed = if def.hunger then SurvivalService.feed(player, def.hunger) else false
+		if not calmed and not fed then
+			notify:FireClient(player, { text = "Your mind is already clear.", kind = "info" })
+			return
+		end
+	elseif def.hunger then
 		if not SurvivalService.feed(player, def.hunger) then
 			notify:FireClient(player, { text = "You're not hungry.", kind = "info" })
 			return
@@ -219,6 +226,8 @@ local function useItem(player: Player, id: unknown)
 	sync(player)
 	if def.hunger then
 		Stats.add(player, "FoodEaten")
+		Fx.emitTo(player, "Eat")
+	elseif def.calm then
 		Fx.emitTo(player, "Eat")
 	elseif def.heal then
 		Fx.emitTo(player, "Bandage")

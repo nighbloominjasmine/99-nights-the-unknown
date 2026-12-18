@@ -118,6 +118,17 @@ local list: { EventDef } = {
 		available = true,
 	},
 	{
+		id = "THE_VOICES",
+		name = "THE VOICES",
+		subtitle = "Someone is calling your name from the trees. There is a light. Don't follow it.",
+		warning = "\"...they will call you by name tomorrow. You know the rule...\"",
+		weight = 7,
+		lateWeight = 9,
+		minNight = 5,
+		cooldown = 5,
+		available = true,
+	},
+	{
 		id = "FINAL_WARNING",
 		name = "THE FINAL WARNING",
 		subtitle = "A voice you don't recognise speaks through the static.",

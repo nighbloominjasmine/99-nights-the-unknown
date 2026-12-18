@@ -16,6 +16,7 @@ local list: { Recipe } = {
 	{ id = "Spear", output = "Spear", amount = 1, cost = { Wood = 4, Stone = 2, Fiber = 2 }, nearFire = false },
 	{ id = "Bandage", output = "Bandage", amount = 1, cost = { Fiber = 3 }, nearFire = false },
 	{ id = "Battery", output = "Battery", amount = 1, cost = { Scrap = 3, Fiber = 1 }, nearFire = true },
+	{ id = "HerbalTea", output = "HerbalTea", amount = 1, cost = { Berries = 2, Fiber = 2 }, nearFire = true },
 }
 
 local byId: { [string]: Recipe } = {}

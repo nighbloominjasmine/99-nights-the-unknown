@@ -56,6 +56,41 @@ Config.Survival = {
 	Spawn = { Hunger = 80, Stamina = 100, Warmth = 70, Battery = 100 },
 }
 
+-- Sanity (0-100): see Shared/Sanity for the rules. Per-second rates.
+Config.Sanity = {
+	Spawn = 100,
+	DayRegen = 0.35,
+	FireRegen = 1.2, -- 0 to full in under 90 s at a fire
+	DarkDrain = 0.32, -- alone in the dark at night: a whole night empties it
+	LitDrain = 0.17, -- with your flashlight on: about half a bar per night
+	LateGrowth = 0.6, -- +60% drain by night 99
+	TeamFactor = 0.5, -- a teammate within TeamRadius halves the drain
+	TeamRadius = 25,
+	ThreatRadius = 45, -- a monster this close starts to get to you
+	ThreatDrain = 0.8, -- extra drain with one right next to you
+	DayUneaseAbove = 1.5, -- places this bad drain you even in daylight
+	EventMult = { THE_SILENCE = 1.3, THE_FOG = 1.2, BLOOD_MOON = 1.3, THE_VOICES = 1.6 } :: { [string]: number },
+	-- What low sanity does (on the server)
+	MutterBelow = 25, -- you start muttering to yourself; monsters hear it
+	MutterEvery = 6,
+	MutterLoudness = 0.6,
+	NoRegenBelow = 15, -- health stops regenerating
+	RespawnMin = 40, -- a respawn brings you back to at least this
+}
+
+-- The ending: dawn of day 100 (EndingService).
+Config.Ending = {
+	RadioDelay = 8, -- after "YOU SURVIVED 99 NIGHTS", the radio call
+	ArriveIn = 120, -- seconds from the call until the helicopter touches down
+	BoardSeconds = 40, -- it waits this long on the pad
+	BoardRadius = 30, -- stand this close to the pad when it lifts off
+	WaveEvery = 22, -- the forest sends something at the pad this often
+	WaveMin = 70, -- ...from this far away
+	WaveMax = 120,
+	KingOnLanding = true, -- and the Forest King when it lands
+	ScreenAfter = 9, -- the result screen comes up this long after take-off
+}
+
 Config.Events = {
 	QuietFirstNights = 1, -- night 1 never has a random event
 	BaseChance = 0.3,
@@ -324,6 +359,14 @@ Config.Sounds = {
 	Revive = "rbxassetid://9114554949", -- PSE: Gasp Deep Inhale And Exhale 4
 	KingSlam = "rbxassetid://9125404320", -- PSE: Boom Impact Deep Distant Thumping Hits Boomi
 	RadioStatic = "rbxassetid://9118026602", -- PSE: Radio Static 1
+	PageTurn = "rbxassetid://9118835414", -- PSE: Scrapbook Open And Turn Pages 2
+	Sizzle = "rbxassetid://9114542867", -- PSE: Fry Or Sizzle 1
+	HelicopterLoop = "rbxassetid://9113417360", -- PSE: Bell Huey Helicopter Hover Hovering Fly By 1
+	HelicopterAway = "rbxassetid://9113417082", -- PSE: Bell Huey Helicopter Hover Away To Distant 1
+	Flare = "rbxassetid://9118593261", -- PSE: Rocket Flare Out 16
+	RadioCall = "rbxassetid://9113733528", -- PSE: Cb Radio Broadcast 3
+	Whispers = "rbxassetid://9126213995", -- PSE: Whisper Bursts Unintelligible Eerie Evil Gho(st)
+	WispLoop = "rbxassetid://9125440141", -- PSE: Choral Wind Eerie Vocal Whisper Wind Ghosts
 	Heartbeat = "rbxassetid://1839088414", -- APM: Heart Beat
 	-- Voice
 	WatcherBreath = "rbxassetid://9113984054", -- PSE: Creature Mix Weird Deep Monster Breathing 2

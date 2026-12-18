@@ -7,7 +7,8 @@
 -- Clients derive the sky clock from these, so there is no per-frame traffic.
 --
 -- Studio only: set Workspace attribute DebugSkipPhase = true while play
--- testing to jump to the next phase.
+-- testing to jump to the next phase, or DebugEnding = true to jump straight
+-- to the dawn of day 100 (the ending).
 
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -25,6 +26,15 @@ local DayNightService = {
 }
 
 local notify: RemoteEvent
+local skipToEnd = false
+
+local function wantsEnding(): boolean
+	if not skipToEnd and RunService:IsStudio() and Workspace:GetAttribute("DebugEnding") == true then
+		Workspace:SetAttribute("DebugEnding", false)
+		skipToEnd = true
+	end
+	return skipToEnd
+end
 
 function DayNightService.init()
 	notify = Remotes.get("Notify")
@@ -67,25 +77,37 @@ local function runPhase(phase: string, day: number, duration: number)
 			Workspace:SetAttribute("DebugSkipPhase", false)
 			break
 		end
+		if wantsEnding() then
+			break
+		end
 	end
 end
 
 function DayNightService.start()
 	task.spawn(function()
 		for day = 1, Config.Time.TotalNights do
+			if wantsEnding() then
+				break
+			end
 			DayNightService.DayStarted:Fire(day)
 			runPhase("Day", day, Config.Time.DayLength)
+			if wantsEnding() then
+				break
+			end
 			DayNightService.NightStarted:Fire(day)
 			runPhase("Night", day, Config.Time.NightLength)
 			DayNightService.NightEnded:Fire(day)
 		end
-		-- Run complete. Endings arrive in a later stage; for now the forest
-		-- stays in an endless day so survivors can celebrate.
-		Workspace:SetAttribute("Completed", true)
-		DayNightService.RunCompleted:Fire()
+		if skipToEnd then
+			Workspace:SetAttribute("Day", Config.Time.TotalNights)
+		end
+		-- Run complete: the dawn of day 100 never ends. EndingService takes it
+		-- from here (the radio call, the landing pad, the helicopter).
 		Workspace:SetAttribute("Phase", "Day")
 		Workspace:SetAttribute("PhaseStart", Workspace:GetServerTimeNow())
 		Workspace:SetAttribute("PhaseDuration", 1e9)
+		Workspace:SetAttribute("Completed", true)
+		DayNightService.RunCompleted:Fire()
 	end)
 end
 

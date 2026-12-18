@@ -20,6 +20,10 @@ function Damage.apply(player: Player, amount: number, cause: string)
 	if not humanoid or humanoid.Health <= 0 or amount <= 0 then
 		return
 	end
+	-- Aboard the rescue helicopter: nothing in the forest can reach you now.
+	if player:GetAttribute("Rescued") == true then
+		return
+	end
 	local h = handler
 	if h then
 		h(player, humanoid, amount, cause)

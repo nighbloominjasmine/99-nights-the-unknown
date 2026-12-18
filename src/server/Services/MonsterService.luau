@@ -431,7 +431,7 @@ local function collectPlayers(heat: { MonsterBrain.Heat }): { PlayerInfo }
 	for _, player in Players:GetPlayers() do
 		local root = rootOf(player)
 		-- The downed are left alone: monsters go after whoever is still standing.
-		if root and not Damage.isDown(player) then
+		if root and not Damage.isDown(player) and player:GetAttribute("Rescued") ~= true then
 			local head = (root.Parent :: Instance):FindFirstChild("Head") :: BasePart?
 			table.insert(list, {
 				player = player,
@@ -1041,6 +1041,31 @@ function MonsterService.silenceApproach()
 		m.brain.point = { x = mapInfo.campCenter.X, z = mapInfo.campCenter.Z + 40 }
 		m.brain.mode = "Investigate"
 		m.brain.modeUntil = os.clock() + 90
+	end
+end
+
+-- Something comes for a spot on the map (the ending's landing pad, the end
+-- of a lure). Spawns `kindId` minR..maxR studs from `center`, out of
+-- everyone's sight, and sends it to `goal`. Returns false if it couldn't
+-- (no room, or too many monsters alive already).
+function MonsterService.ambush(kindId: string, center: Vector3, minR: number, maxR: number, goal: Vector3?, displayName: string?): boolean
+	local p = spawnPoint(center, minR, maxR, math.min(minR * 0.8, M.MinSpawnDistanceFromPlayers))
+	local m = p and spawn(kindId, p, { role = "ambush", displayName = displayName })
+	if not m then
+		return false
+	end
+	if goal then
+		m.brain.point = { x = goal.X, z = goal.Z }
+		m.brain.mode = "Investigate"
+		m.brain.modeUntil = os.clock() + 60
+	end
+	return true
+end
+
+-- Every monster fades away (the helicopter has gone; the forest is quiet).
+function MonsterService.clearAll()
+	for _, m in monsters do
+		leave(m)
 	end
 end
 

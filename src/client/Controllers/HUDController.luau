@@ -39,6 +39,8 @@ local COLORS = {
 	warmthCold = Color3.fromRGB(90, 150, 230),
 	warmthWarm = Color3.fromRGB(240, 150, 70),
 	battery = Color3.fromRGB(240, 220, 120),
+	mindLow = Color3.fromRGB(150, 50, 110),
+	mindHigh = Color3.fromRGB(176, 166, 226),
 	blood = Color3.fromRGB(150, 0, 0),
 }
 
@@ -248,7 +250,7 @@ local function build()
 		Name = "Vitals",
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 18, 1, -18),
-		Size = UDim2.fromOffset(290, 168),
+		Size = UDim2.fromOffset(290, 196),
 		BackgroundColor3 = COLORS.panel,
 		BackgroundTransparency = 0.35,
 		Parent = gui,
@@ -267,7 +269,8 @@ local function build()
 	makeBar(vitals, "Hunger", "HUNGER", COLORS.hunger, 2)
 	makeBar(vitals, "Stamina", "STAMINA", COLORS.stamina, 3)
 	makeBar(vitals, "Warmth", "WARMTH", COLORS.warmthWarm, 4)
-	local footer = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 5, Parent = vitals })
+	makeBar(vitals, "Sanity", "MIND", COLORS.mindHigh, 5)
+	local footer = make("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), LayoutOrder = 6, Parent = vitals })
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	batteryLabel = label({
 		Text = "LIGHT 100%",
@@ -289,7 +292,7 @@ local function build()
 	statusLabel = label({
 		Text = "",
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 18, 1, -192),
+		Position = UDim2.new(0, 18, 1, -220),
 		Size = UDim2.fromOffset(290, 20),
 		FontFace = UI_BOLD,
 		TextSize = 13,
@@ -407,6 +410,8 @@ function HUDController.showBanner(title: string, subtitle: string, style: string
 		titleColor = Color3.fromRGB(255, 210, 150)
 	elseif style == "night" then
 		titleColor = Color3.fromRGB(170, 185, 230)
+	elseif style == "place" then
+		titleColor = Color3.fromRGB(210, 220, 200)
 	end
 	bannerTitle.Text = title
 	bannerTitle.TextColor3 = titleColor
@@ -516,6 +521,8 @@ local function bindVitals()
 		setBar("Stamina", (player:GetAttribute("Stamina") or 100) :: number)
 		local warmth = (player:GetAttribute("Warmth") or 70) :: number
 		setBar("Warmth", warmth, COLORS.warmthCold:Lerp(COLORS.warmthWarm, math.clamp((warmth - 15) / 55, 0, 1)))
+		local sanity = (player:GetAttribute("Sanity") or 100) :: number
+		setBar("Sanity", sanity, COLORS.mindLow:Lerp(COLORS.mindHigh, math.clamp((sanity - 10) / 50, 0, 1)))
 		local battery = (player:GetAttribute("Battery") or 100) :: number
 		local on = player:GetAttribute("Flashlight") == true
 		batteryLabel.Text = string.format("LIGHT %d%%%s", battery, if on then "  ON" else "")
@@ -533,12 +540,17 @@ local function bindVitals()
 		if player:GetAttribute("Exhausted") == true then
 			table.insert(status, "EXHAUSTED")
 		end
+		if sanity < Config.Sanity.NoRegenBelow then
+			table.insert(status, "LOSING YOUR MIND")
+		elseif sanity < Config.Sanity.MutterBelow then
+			table.insert(status, "MUTTERING")
+		end
 		statusLabel.Text = table.concat(status, "  ·  ")
 		statusLabel.TextColor3 = if #status > 0 and status[1] == "WARMING BY THE FIRE"
 			then COLORS.warmthWarm
 			else Color3.fromRGB(255, 120, 100)
 	end
-	for _, name in { "Hunger", "Stamina", "Warmth", "Battery", "Flashlight", "NearFire", "Exhausted" } do
+	for _, name in { "Hunger", "Stamina", "Warmth", "Sanity", "Battery", "Flashlight", "NearFire", "Exhausted" } do
 		player:GetAttributeChangedSignal(name):Connect(refresh)
 	end
 	refresh()

@@ -142,10 +142,24 @@ end
 
 local addStatRaw: (Player, SaveData.Profile, string, number) -> ()
 
+-- This run's totals (this server only, never saved): the ending's result
+-- screen shows them. Keyed by UserId so leaving and rejoining keeps them.
+local runTotals: { [number]: { [string]: number } } = {}
+
+local function addRun(player: Player, stat: string, amount: number)
+	local t = runTotals[player.UserId]
+	if not t then
+		t = {}
+		runTotals[player.UserId] = t
+	end
+	t[stat] = (t[stat] or 0) + amount
+end
+
 local function awardXp(player: Player, profile: SaveData.Profile, amount: number, reason: string?)
 	if amount <= 0 then
 		return
 	end
+	addRun(player, "XP", math.floor(amount))
 	local before = levelOf(profile)
 	profile.xp += math.floor(amount)
 	local after = levelOf(profile)
@@ -205,6 +219,7 @@ end
 
 addStatRaw = function(player: Player, profile: SaveData.Profile, stat: string, amount: number)
 	profile.stats[stat] = math.min((profile.stats[stat] or 0) + amount, SaveData.MaxStatValue)
+	addRun(player, stat, amount)
 	local per = XP_PER_STAT[stat]
 	if per then
 		awardXp(player, profile, per * amount, REASONS[stat])
@@ -348,6 +363,40 @@ function ProgressionService.init()
 			profile.settings = SaveData.sanitizeSettings(raw)
 		end
 	end)
+end
+
+-- A one-off find (a diary page, a place): sets `key` in the saved stats the
+-- first time, counts it in `counter` and pays XP. Returns true if it was new.
+function ProgressionService.discover(player: Player, key: string, counter: string, xp: number, reason: string): boolean
+	local profile = DataService.get(player)
+	if not profile or (profile.stats[key] or 0) > 0 then
+		return false
+	end
+	profile.stats[key] = 1
+	awardXp(player, profile, xp, reason)
+	addStatRaw(player, profile, counter, 1)
+	checkMissions(player, profile)
+	return true
+end
+
+-- What this player did in this run on this server (stat -> amount, plus XP).
+function ProgressionService.runStats(player: Player): { [string]: number }
+	return table.clone(runTotals[player.UserId] or {})
+end
+
+-- Has this player found `key` before (in any run)?
+function ProgressionService.has(player: Player, key: string): boolean
+	local profile = DataService.get(player)
+	return profile ~= nil and (profile.stats[key] or 0) > 0
+end
+
+-- Pays XP directly, with a reason shown to the player.
+function ProgressionService.reward(player: Player, xp: number, reason: string)
+	local profile = DataService.get(player)
+	if profile then
+		awardXp(player, profile, xp, reason)
+		queueSync(player)
+	end
 end
 
 -- After something outside progression changed the profile's cosmetics

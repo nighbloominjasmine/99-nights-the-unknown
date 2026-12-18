@@ -171,6 +171,9 @@ local function targetLook(clock: number): Look
 		look.ambienceVolume = 0
 	elseif event == "POWER_OUTAGE" then
 		look.exposure -= 0.15 * darkness
+	elseif event == "THE_VOICES" then
+		look.tint = look.tint:Lerp(Color3.fromRGB(205, 222, 255), darkness * 0.5)
+		look.saturation -= 0.15 * darkness
 	elseif event == "FINAL_WARNING" then
 		look.tint = look.tint:Lerp(Color3.fromRGB(235, 215, 255), darkness * 0.6)
 	end

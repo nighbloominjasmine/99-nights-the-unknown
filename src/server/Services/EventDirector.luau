@@ -28,6 +28,7 @@ local DayNightService = require(script.Parent.DayNightService)
 local MapBuilder = require(script.Parent.MapBuilder)
 local MonsterService = require(script.Parent.MonsterService)
 local SurvivorService = require(script.Parent.SurvivorService)
+local VoicesService = require(script.Parent.VoicesService)
 
 local EventDirector = {}
 
@@ -179,6 +180,13 @@ local handlers: { [string]: Handler } = {
 	THE_FOG = {
 		start = function() end,
 		stop = function() end,
+	},
+	THE_VOICES = {
+		start = function()
+			VoicesService.start((Workspace:GetAttribute("Day") or 1) :: number)
+			return nil
+		end,
+		stop = VoicesService.stop,
 	},
 	FINAL_WARNING = {
 		start = function() end,
@@ -425,7 +433,7 @@ function EventDirector.start()
 	DayNightService.RunCompleted:Connect(function()
 		announce:FireAllClients({
 			title = "YOU SURVIVED 99 NIGHTS",
-			subtitle = "The forest lets you go. For now.",
+			subtitle = "Dawn of day 100. Somewhere, a radio is crackling.",
 			style = "dawn",
 		})
 	end)

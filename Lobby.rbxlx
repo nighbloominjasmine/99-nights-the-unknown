@@ -214,6 +214,14 @@ Achievements.list = {
 	{ id = "Dealings", name = "Strange Dealings", description = "Trade with the Visitor 5 times.", stat = "VisitorTrades", goal = 5, xp = 250, secret = true },
 	{ id = "Merchant", name = "Fair Trade", description = "Complete 10 trades with other players.", stat = "Trades", goal = 10, xp = 200 },
 	{ id = "Errands", name = "Reliable", description = "Complete 25 missions.", stat = "MissionsCompleted", goal = 25, xp = 500 },
+	-- The story, the places and the ending
+	{ id = "FirstPage", name = "Whoever Finds This", description = "Find a page of M.'s diary.", stat = "PagesFound", goal = 1, xp = 75 },
+	{ id = "Archivist", name = "The Whole Story", description = "Find all 10 pages of M.'s diary.", stat = "PagesFound", goal = 10, xp = 1000 },
+	{ id = "Explorer", name = "Cartographer", description = "Discover all 10 places in the forest.", stat = "PlacesFound", goal = 10, xp = 600 },
+	{ id = "Escaped", name = "Extraction", description = "Be on the helicopter when it leaves on day 100.", stat = "Escapes", goal = 1, xp = 2500 },
+	{ id = "LeftBehind", name = "Part of the Forest", description = "Miss the helicopter.", stat = "LeftBehind", goal = 1, xp = 100, secret = true },
+	{ id = "Followed", name = "You Followed the Voices", description = "Follow the light all the way.", stat = "LuresFollowed", goal = 1, xp = 150, secret = true },
+	{ id = "Unbroken", name = "Unbroken", description = "Bring your sanity back from under 10%.", stat = "SanityRecovered", goal = 1, xp = 150 },
 } :: { Def }
 
 Achievements.byId = {} :: { [string]: Def }
@@ -567,6 +575,41 @@ Config.Survival = {
 	Spawn = { Hunger = 80, Stamina = 100, Warmth = 70, Battery = 100 },
 }
 
+-- Sanity (0-100): see Shared/Sanity for the rules. Per-second rates.
+Config.Sanity = {
+	Spawn = 100,
+	DayRegen = 0.35,
+	FireRegen = 1.2, -- 0 to full in under 90 s at a fire
+	DarkDrain = 0.32, -- alone in the dark at night: a whole night empties it
+	LitDrain = 0.17, -- with your flashlight on: about half a bar per night
+	LateGrowth = 0.6, -- +60% drain by night 99
+	TeamFactor = 0.5, -- a teammate within TeamRadius halves the drain
+	TeamRadius = 25,
+	ThreatRadius = 45, -- a monster this close starts to get to you
+	ThreatDrain = 0.8, -- extra drain with one right next to you
+	DayUneaseAbove = 1.5, -- places this bad drain you even in daylight
+	EventMult = { THE_SILENCE = 1.3, THE_FOG = 1.2, BLOOD_MOON = 1.3, THE_VOICES = 1.6 } :: { [string]: number },
+	-- What low sanity does (on the server)
+	MutterBelow = 25, -- you start muttering to yourself; monsters hear it
+	MutterEvery = 6,
+	MutterLoudness = 0.6,
+	NoRegenBelow = 15, -- health stops regenerating
+	RespawnMin = 40, -- a respawn brings you back to at least this
+}
+
+-- The ending: dawn of day 100 (EndingService).
+Config.Ending = {
+	RadioDelay = 8, -- after "YOU SURVIVED 99 NIGHTS", the radio call
+	ArriveIn = 120, -- seconds from the call until the helicopter touches down
+	BoardSeconds = 40, -- it waits this long on the pad
+	BoardRadius = 30, -- stand this close to the pad when it lifts off
+	WaveEvery = 22, -- the forest sends something at the pad this often
+	WaveMin = 70, -- ...from this far away
+	WaveMax = 120,
+	KingOnLanding = true, -- and the Forest King when it lands
+	ScreenAfter = 9, -- the result screen comes up this long after take-off
+}
+
 Config.Events = {
 	QuietFirstNights = 1, -- night 1 never has a random event
 	BaseChance = 0.3,
@@ -835,6 +878,14 @@ Config.Sounds = {
 	Revive = "rbxassetid://9114554949", -- PSE: Gasp Deep Inhale And Exhale 4
 	KingSlam = "rbxassetid://9125404320", -- PSE: Boom Impact Deep Distant Thumping Hits Boomi
 	RadioStatic = "rbxassetid://9118026602", -- PSE: Radio Static 1
+	PageTurn = "rbxassetid://9118835414", -- PSE: Scrapbook Open And Turn Pages 2
+	Sizzle = "rbxassetid://9114542867", -- PSE: Fry Or Sizzle 1
+	HelicopterLoop = "rbxassetid://9113417360", -- PSE: Bell Huey Helicopter Hover Hovering Fly By 1
+	HelicopterAway = "rbxassetid://9113417082", -- PSE: Bell Huey Helicopter Hover Away To Distant 1
+	Flare = "rbxassetid://9118593261", -- PSE: Rocket Flare Out 16
+	RadioCall = "rbxassetid://9113733528", -- PSE: Cb Radio Broadcast 3
+	Whispers = "rbxassetid://9126213995", -- PSE: Whisper Bursts Unintelligible Eerie Evil Gho(st)
+	WispLoop = "rbxassetid://9125440141", -- PSE: Choral Wind Eerie Vocal Whisper Wind Ghosts
 	Heartbeat = "rbxassetid://1839088414", -- APM: Heart Beat
 	-- Voice
 	WatcherBreath = "rbxassetid://9113984054", -- PSE: Creature Mix Weird Deep Monster Breathing 2
@@ -926,6 +977,9 @@ Cosmetics.list = {
 	{ id = "TitleDeaf", slot = "Title", name = "Didn't Listen", text = "Didn't Listen", achievement = "VoiceBreaker" },
 	{ id = "TitleKingslayer", slot = "Title", name = "Kingslayer", text = "Kingslayer", achievement = "KingSlayer" },
 	{ id = "TitleUnknown", slot = "Title", name = "The Unknown", text = "The Unknown", achievement = "RunComplete" },
+	{ id = "TitleArchivist", slot = "Title", name = "Keeper of Pages", text = "Keeper of Pages", achievement = "Archivist" },
+	{ id = "TitleExtracted", slot = "Title", name = "Extracted", text = "Extracted", achievement = "Escaped" },
+	{ id = "TitleChoir", slot = "Title", name = "Heard the Choir", text = "Heard the Choir", achievement = "Followed" },
 	{ id = "TitleFirewatch", slot = "Title", name = "Firewatch", text = "Firewatch", purchase = true },
 	{ id = "TitleLantern", slot = "Title", name = "Lantern Bearer", text = "Lantern Bearer", purchase = true },
 	{ id = "TitleSupporter", slot = "Title", name = "Supporter", text = "Supporter", purchase = true },
@@ -938,6 +992,8 @@ Cosmetics.list = {
 	{ id = "BeamViolet", slot = "Flashlight", name = "Violet", rgb = { 200, 160, 255 }, level = 40 },
 	{ id = "BeamAmber", slot = "Flashlight", name = "Amber", rgb = { 255, 190, 90 }, achievement = "Nights50" },
 	{ id = "BeamCrimson", slot = "Flashlight", name = "Crimson", rgb = { 255, 110, 100 }, achievement = "KingSlayer" },
+	{ id = "BeamRescue", slot = "Flashlight", name = "Rescue Flare", rgb = { 255, 90, 70 }, achievement = "Escaped" },
+	{ id = "BeamCartographer", slot = "Flashlight", name = "Northwood Blue", rgb = { 120, 170, 255 }, achievement = "Explorer" },
 	{ id = "BeamEmber", slot = "Flashlight", name = "Ember", rgb = { 255, 140, 70 }, purchase = true },
 	{ id = "BeamMoon", slot = "Flashlight", name = "Moonlight", rgb = { 200, 210, 255 }, purchase = true },
 	{ id = "BeamSpectral", slot = "Flashlight", name = "Spectral", rgb = { 130, 255, 225 }, purchase = true },
@@ -1203,6 +1259,7 @@ export type ItemDef = {
 	battery: number?, -- power: flashlight battery restored
 	gatherBonus: string?, -- tool: node kind it improves (Tree | Rock)
 	damage: number?, -- weapon: damage per hit against monsters
+	calm: number?, -- restores this much sanity
 }
 
 local list: { ItemDef } = {
@@ -1213,6 +1270,8 @@ local list: { ItemDef } = {
 	{ id = "Berries", name = "Berries", description = "Sour, but they keep you going. +18 hunger.", kind = "food", stack = 20, color = Color3.fromRGB(170, 40, 60), hunger = 18 },
 	{ id = "CannedFood", name = "Canned Food", description = "Expired years ago. +40 hunger.", kind = "food", stack = 10, color = Color3.fromRGB(190, 160, 90), hunger = 40 },
 	{ id = "Bandage", name = "Bandage", description = "Restores 35 health.", kind = "medical", stack = 10, color = Color3.fromRGB(230, 225, 215), heal = 35 },
+	{ id = "HerbalTea", name = "Herbal Tea", description = "Bitter and hot. Steadies your mind. +30 sanity, +8 hunger.", kind = "food", stack = 5, color = Color3.fromRGB(150, 170, 90), hunger = 8, calm = 30 },
+	{ id = "Pills", name = "Calming Pills", description = "From the station's medical cabinet. +55 sanity.", kind = "medical", stack = 5, color = Color3.fromRGB(200, 220, 240), calm = 55 },
 	{ id = "Battery", name = "Battery", description = "Restores 60% flashlight charge.", kind = "power", stack = 5, color = Color3.fromRGB(240, 210, 90), battery = 60 },
 	{ id = "StoneAxe", name = "Stone Axe", description = "Chop faster and get double wood.", kind = "tool", stack = 1, color = Color3.fromRGB(110, 90, 70), gatherBonus = "Tree" },
 	{ id = "StonePickaxe", name = "Stone Pickaxe", description = "Mine faster and get double stone.", kind = "tool", stack = 1, color = Color3.fromRGB(100, 100, 110), gatherBonus = "Rock" },
@@ -1234,6 +1293,365 @@ return {
         </Properties>
       </Item>
       <Item class="ModuleScript" referent="17">
+        <Properties>
+          <string name="Name">Locations</string>
+          <string name="Source"><![CDATA[--!strict
+-- The ten places of the forest: where they are, how big, and what they do to
+-- your mind. Pure data, shared by the map builder (server), discovery and
+-- sanity (server) and the client (place titles, ambience).
+
+export type Location = {
+	id: string,
+	name: string,
+	subtitle: string, -- shown under the name the first time you arrive
+	pos: Vector3, -- centre, on the ground plane (y is found by raycast)
+	radius: number, -- inside this you are "at" the place
+	clear: number, -- trees and scatter are kept this far away
+	unease: number, -- sanity drain multiplier while inside (1 = normal)
+}
+
+-- The specs run this in plain Luau, where Vector3 doesn't exist; there a
+-- point is a table with the same X/Y/Z fields.
+local function v3(x: number, y: number, z: number): Vector3
+	local V = (Vector3 :: any)
+	if V then
+		return V.new(x, y, z)
+	end
+	return ({ X = x, Y = y, Z = z } :: any) :: Vector3
+end
+
+local list: { Location } = {
+	{
+		id = "CrashSite",
+		name = "THE CRASH SITE",
+		subtitle = "The road ends here. So did the car.",
+		pos = v3(-82, 0, 28),
+		radius = 30,
+		clear = 0,
+		unease = 1,
+	},
+	{
+		id = "Village",
+		name = "THE ABANDONED VILLAGE",
+		subtitle = "Every door was locked from the outside.",
+		pos = v3(-290, 0, -300),
+		radius = 55,
+		clear = 0,
+		unease = 1.1,
+	},
+	{
+		id = "Lake",
+		name = "THE DARK LAKE",
+		subtitle = "The water is too still. It answers, a second late.",
+		pos = v3(260, 0, -220),
+		radius = 95,
+		clear = 0,
+		unease = 1.15,
+	},
+	{
+		id = "Facility",
+		name = "THE RESEARCH FACILITY",
+		subtitle = "Northwood Station. The lights still come on at night.",
+		pos = v3(0, 0, -470),
+		radius = 50,
+		clear = 46,
+		unease = 1.2,
+	},
+	{
+		id = "MilitaryBase",
+		name = "THE ABANDONED MILITARY BASE",
+		subtitle = "Quarantine Zone. Nobody came back for the trucks.",
+		pos = v3(455, 0, 30),
+		radius = 50,
+		clear = 48,
+		unease = 1,
+	},
+	{
+		id = "Ruins",
+		name = "THE ANCIENT RUINS",
+		subtitle = "Someone kept a fire here, long before you.",
+		pos = v3(350, 0, 335),
+		radius = 40,
+		clear = 36,
+		unease = 1.25,
+	},
+	{
+		id = "Tunnels",
+		name = "THE UNDERGROUND TUNNELS",
+		subtitle = "The air comes up warm. Something down there is breathing.",
+		pos = v3(-395, 0, 295),
+		radius = 40,
+		clear = 26,
+		unease = 1.4,
+	},
+	{
+		id = "Caves",
+		name = "THE HIDDEN CAVES",
+		subtitle = "Someone lived here. They counted the nights on the wall.",
+		pos = v3(150, 0, 455),
+		radius = 42,
+		clear = 40,
+		unease = 1.3,
+	},
+	{
+		id = "Territory",
+		name = "MONSTER TERRITORY",
+		subtitle = "Bones. Nests. Claw marks higher than your head.",
+		pos = v3(-455, 0, -60),
+		radius = 55,
+		clear = 34,
+		unease = 1.8,
+	},
+	{
+		id = "Heart",
+		name = "THE HEART OF THE FOREST",
+		subtitle = "This is where the voices come from.",
+		pos = v3(-120, 0, 465),
+		radius = 50,
+		clear = 44,
+		unease = 2.2,
+	},
+}
+
+local byId: { [string]: Location } = {}
+for _, loc in list do
+	byId[loc.id] = loc
+end
+
+local function flatDistance(a: Vector3, b: Vector3): number
+	local dx, dz = a.X - b.X, a.Z - b.Z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- The place `pos` is inside, if any.
+local function at(pos: Vector3): Location?
+	for _, loc in list do
+		if flatDistance(pos, loc.pos) <= loc.radius then
+			return loc
+		end
+	end
+	return nil
+end
+
+-- False when `pos` is inside a place's cleared area (no trees there).
+local function clearOf(pos: Vector3, margin: number?): boolean
+	for _, loc in list do
+		if loc.clear > 0 and flatDistance(pos, loc.pos) <= loc.clear + (margin or 0) then
+			return false
+		end
+	end
+	return true
+end
+
+return {
+	list = list,
+	byId = byId,
+	at = at,
+	clearOf = clearOf,
+}
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="18">
+        <Properties>
+          <string name="Name">Lore</string>
+          <string name="Source"><![CDATA[--!strict
+-- The story: ten pages, one hidden in each place of the forest. Most are from
+-- M.'s diary (the person who left the note at camp); two are documents M.
+-- found. Read in order, they explain the voices. Pure data.
+--
+-- Found pages are saved in the profile as stats ("Page_<id>" = 1, plus the
+-- "PagesFound" counter), so they stay found across runs.
+
+export type Page = {
+	id: string,
+	order: number,
+	location: string, -- Locations id where it lies
+	title: string,
+	text: string,
+}
+
+local list: { Page } = {
+	{
+		id = "Road",
+		order = 1,
+		location = "CrashSite",
+		title = "Day 1 - The Road",
+		text = [[I'm writing this down so somebody knows.
+
+We drove in at dusk, following the map to Northwood Station. Then the road just... wasn't there any more. Ilya swerved. When I woke up the car was in the trees, and the trees were wrong. Too close together. Too quiet.
+
+Ilya is gone. His door was open.
+
+I heard him calling me from the woods for an hour. I didn't go.
+
+I'm glad I didn't go.
+
+- M.]],
+	},
+	{
+		id = "Village",
+		order = 2,
+		location = "Village",
+		title = "Day 6 - The Village",
+		text = [[Found a village. Plates still on the tables, coats still on the hooks.
+
+Every door is bolted from the OUTSIDE. Somebody wanted the people in these houses to stay in. Or wanted something else to stay out.
+
+One word is painted in red over every doorway: QUIET.
+
+I slept in a cellar. Something walked up and down the street all night, trying every door, very politely.
+
+- M.]],
+	},
+	{
+		id = "Lake",
+		order = 3,
+		location = "Lake",
+		title = "Day 11 - The Lake",
+		text = [[Don't talk near the lake.
+
+I said my own name out loud, just to hear a voice. A second later the water said it back. Then it said it again, closer, in my mother's voice.
+
+I think it's learning. It needs to hear a voice a few times before it can use it.
+
+Don't let it hear yours.
+
+- M.]],
+	},
+	{
+		id = "Facility",
+		order = 4,
+		location = "Facility",
+		title = "Northwood Station - Research Log 7",
+		text = [[SUBJECT: "THE CHOIR"
+
+The organism does not hunt by sight. It hunts by invitation. It can reproduce any voice after three exposures, and uses that voice to call prey away from the light.
+
+All staff are reminded: do not answer voices after dark. Even familiar ones. ESPECIALLY familiar ones.
+
+Dr. Hale walked out of the east door at 02:14. We can still hear her on channel 4. She says she's fine. She says we should come and see.
+
+- Log ends -]],
+	},
+	{
+		id = "Order",
+		order = 5,
+		location = "MilitaryBase",
+		title = "Order 99 - Quarantine",
+		text = [[TO ALL UNITS.
+
+The Northwood zone is sealed. Do not respond to radio traffic from inside the perimeter. It is not us. It is not the station.
+
+Survivors who keep a fire burning for ninety-nine nights in a row are to be picked up at dawn on the hundredth day, from the landing pad at this base.
+
+Anyone who is not on the pad when the helicopter leaves is to be considered part of the forest.
+
+- Command]],
+	},
+	{
+		id = "Keepers",
+		order = 6,
+		location = "Ruins",
+		title = "Day 23 - The Fire Keepers",
+		text = [[The stones here are older than anything should be.
+
+The carvings show people sitting around a fire, and tall thin shapes standing just outside the light. Ninety-nine marks run around the edge of the circle. On the last stone the sun rises, and the shapes are gone.
+
+They knew. Keep the fire for 99 nights and the forest has to let you go. That's the rule.
+
+It has to follow its own rule. It HAS to.
+
+- M.]],
+	},
+	{
+		id = "Below",
+		order = 7,
+		location = "Tunnels",
+		title = "Day 37 - Below",
+		text = [[The soldiers dug these tunnels to reach the station without walking through the trees. It didn't help them.
+
+Down here I heard my sister calling me by my childhood nickname. Nobody alive knows that name. My sister died in 2009.
+
+I stood in the dark and listened to her for a long time.
+
+When it uses someone you love, that's the worst it will ever be. Walk away. Please, walk away.
+
+- M.]],
+	},
+	{
+		id = "Notes",
+		order = 8,
+		location = "Territory",
+		title = "Day 52 - What I Know",
+		text = [[Notes, in case my head goes.
+
+The tall one, the Watcher, won't come into strong light until the nights get long. It waits until you look away.
+
+The fast low ones hunt whoever is alone. Stay in pairs.
+
+The one that looks like a person can't stay hidden when two of you look at it.
+
+And there's something under all of it. A king. The trees bow when it walks.
+
+- M.]],
+	},
+	{
+		id = "Tally",
+		order = 9,
+		location = "Caves",
+		title = "Day 98 - The Tally",
+		text = [[I live in this cave now. My fire went out on night 41 and I've been running ever since.
+
+I scratched the nights on the wall so I wouldn't lose count. Ninety-eight.
+
+It knows my name. It calls me in MY voice now. Tomorrow is the last night.
+
+If you find this, maybe I made it. Or maybe I'm one of the voices.
+
+If you hear me calling - don't come.
+
+- M.]],
+	},
+	{
+		id = "Choir",
+		order = 10,
+		location = "Heart",
+		title = "The Last Page",
+		text = [[It isn't a monster. It's a choir.
+
+Every voice it uses belongs to someone it took. Ilya. Dr. Hale. The villagers. My sister. They're all in here, in the roots, singing for somebody new.
+
+If you follow them, you join them. If you don't - if you keep your fire for ninety-nine nights - the rule says it has to let you go.
+
+I'm so close. I can hear them saying my name.
+
+They sound so happy.
+
+- M.]],
+	},
+}
+
+table.sort(list, function(a: Page, b: Page): boolean
+	return a.order < b.order
+end)
+
+local byId: { [string]: Page } = {}
+for _, p in list do
+	byId[p.id] = p
+end
+
+return {
+	list = list,
+	byId = byId,
+	statKey = function(id: string): string
+		return "Page_" .. id
+	end,
+}
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Missions</string>
           <string name="Source"><![CDATA[--!strict
@@ -1331,7 +1749,7 @@ return Missions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">MonsterBrain</string>
           <string name="Source"><![CDATA[--!strict
@@ -1794,7 +2212,7 @@ return MonsterBrain
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">MonsterTypes</string>
           <string name="Source"><![CDATA[--!strict
@@ -1933,7 +2351,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">MovementCheck</string>
           <string name="Source"><![CDATA[--!strict
@@ -2084,7 +2502,7 @@ return MovementCheck
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">NightEvents</string>
           <string name="Source"><![CDATA[--!strict
@@ -2207,6 +2625,17 @@ local list: { EventDef } = {
 		available = true,
 	},
 	{
+		id = "THE_VOICES",
+		name = "THE VOICES",
+		subtitle = "Someone is calling your name from the trees. There is a light. Don't follow it.",
+		warning = "\"...they will call you by name tomorrow. You know the rule...\"",
+		weight = 7,
+		lateWeight = 9,
+		minNight = 5,
+		cooldown = 5,
+		available = true,
+	},
+	{
 		id = "FINAL_WARNING",
 		name = "THE FINAL WARNING",
 		subtitle = "A voice you don't recognise speaks through the static.",
@@ -2231,7 +2660,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">NightPlanner</string>
           <string name="Source"><![CDATA[--!strict
@@ -2554,7 +2983,7 @@ return NightPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Party</string>
           <string name="Source"><![CDATA[--!strict
@@ -2751,7 +3180,7 @@ return Party
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Progression</string>
           <string name="Source"><![CDATA[--!strict
@@ -2814,13 +3243,17 @@ Progression.Rewards = {
 	Gather = 1, -- per item
 	Clue = 60,
 	RunComplete = 2000,
+	Page = 120, -- a diary page found for the first time
+	Place = 80, -- a place discovered for the first time
+	Escape = 1500, -- on the helicopter on day 100
+	LureFollowed = 40,
 }
 
 return Progression
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Queue</string>
           <string name="Source"><![CDATA[--!strict
@@ -2959,7 +3392,7 @@ return Queue
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Receipts</string>
           <string name="Source"><![CDATA[--!strict
@@ -3044,7 +3477,7 @@ return Receipts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Recipes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3065,6 +3498,7 @@ local list: { Recipe } = {
 	{ id = "Spear", output = "Spear", amount = 1, cost = { Wood = 4, Stone = 2, Fiber = 2 }, nearFire = false },
 	{ id = "Bandage", output = "Bandage", amount = 1, cost = { Fiber = 3 }, nearFire = false },
 	{ id = "Battery", output = "Battery", amount = 1, cost = { Scrap = 3, Fiber = 1 }, nearFire = true },
+	{ id = "HerbalTea", output = "HerbalTea", amount = 1, cost = { Berries = 2, Fiber = 2 }, nearFire = true },
 }
 
 local byId: { [string]: Recipe } = {}
@@ -3079,7 +3513,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3131,6 +3565,9 @@ local NAMES = {
 	"LobbySync", -- server -> clients (lobby): {trucks = {id, members, size, seconds?, launching}}
 	"LobbyDepart", -- server -> client (lobby): (truckId) your truck is leaving now
 	"ReturnToLobby", -- client -> server (forest): ()
+	-- After Stage 8
+	"ShowPage", -- server -> client: (pageId) open a diary page you just picked up
+	"RunEnd", -- server -> client: {escaped, night, stats, crew} the ending's result screen
 }
 
 -- Each place creates only its own remotes, so nothing a client can fire goes
@@ -3182,7 +3619,90 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="31">
+        <Properties>
+          <string name="Name">Sanity</string>
+          <string name="Source"><![CDATA[--!strict
+-- Sanity: how steady your mind is (0-100). Pure Luau (tested in
+-- tests/Balance.spec.luau). SurvivalService feeds in what is around you and
+-- applies the rate on the server; the client only shows it and draws the
+-- hallucinations it causes.
+--
+-- It drains at night away from a fire, faster in the dark, faster alone,
+-- faster in bad places (Shared/Locations), faster near something hunting
+-- you, and faster on late nights. Daylight slowly restores it; a fire
+-- restores it quickly. Herbal Tea and Calming Pills restore a chunk.
+
+local Sanity = {}
+
+export type Context = {
+	night: boolean,
+	nightNumber: number,
+	totalNights: number,
+	nearFire: boolean,
+	flashlight: boolean,
+	teammateNear: boolean,
+	threat: number, -- 0..1: how close the nearest monster is (1 = on top of you)
+	unease: number, -- the place's multiplier (1 = ordinary forest)
+	event: string?, -- tonight's event id, if any
+}
+
+export type Tuning = {
+	DayRegen: number,
+	FireRegen: number,
+	DarkDrain: number,
+	LitDrain: number,
+	LateGrowth: number,
+	TeamFactor: number,
+	ThreatDrain: number,
+	DayUneaseAbove: number,
+	EventMult: { [string]: number },
+}
+
+-- Change per second (positive restores).
+function Sanity.rate(ctx: Context, t: Tuning): number
+	if ctx.nearFire then
+		return t.FireRegen
+	end
+	if not ctx.night then
+		-- Daylight helps, except in the worst places.
+		if ctx.unease > t.DayUneaseAbove then
+			return -t.LitDrain * (ctx.unease - t.DayUneaseAbove)
+		end
+		return t.DayRegen
+	end
+	local progress = 0
+	if ctx.totalNights > 1 then
+		progress = math.clamp((ctx.nightNumber - 1) / (ctx.totalNights - 1), 0, 1)
+	end
+	local drain = if ctx.flashlight then t.LitDrain else t.DarkDrain
+	drain *= 1 + t.LateGrowth * progress
+	drain *= math.max(ctx.unease, 0)
+	if ctx.teammateNear then
+		drain *= t.TeamFactor
+	end
+	drain += t.ThreatDrain * math.clamp(ctx.threat, 0, 1)
+	local mult = if ctx.event then t.EventMult[ctx.event] or 1 else 1
+	return -drain * mult
+end
+
+-- Named bands, used for the HUD and for how hard hallucinations hit.
+function Sanity.stage(value: number): string
+	if value >= 60 then
+		return "steady"
+	elseif value >= 35 then
+		return "uneasy"
+	elseif value >= 15 then
+		return "shaken"
+	end
+	return "breaking"
+end
+
+return Sanity
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">SaveData</string>
           <string name="Source"><![CDATA[--!strict
@@ -3443,7 +3963,7 @@ return SaveData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Scaling</string>
           <string name="Source"><![CDATA[--!strict
@@ -3508,7 +4028,7 @@ return Scaling
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">SessionLock</string>
           <string name="Source"><![CDATA[--!strict
@@ -3558,7 +4078,7 @@ return SessionLock
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[--!strict
@@ -3713,7 +4233,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!strict
@@ -3758,7 +4278,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">SoundCues</string>
           <string name="Source"><![CDATA[--!strict
@@ -3830,6 +4350,16 @@ SoundCues.list = {
 	CampfireLoop = cue("CampfireLoop", "Ambience", 0.5, { 0.95, 1.05 }, 45, nil, true),
 	Flashlight = cue("FlashlightClick", "SFX", 0.4, { 0.95, 1.05 }, 30),
 	Rescue = cue("Rescue", "SFX", 0.7, { 1, 1 }, 80),
+	PageTurn = cue("PageTurn", "UI", 0.7, { 0.95, 1.05 }),
+	Sizzle = cue("Sizzle", "SFX", 0.5, { 0.95, 1.05 }, 40),
+	-- The ending
+	HelicopterLoop = cue("HelicopterLoop", "SFX", 1, { 1, 1 }, 900, nil, true),
+	HelicopterAway = cue("HelicopterAway", "SFX", 1, { 1, 1 }, 900),
+	Flare = cue("Flare", "SFX", 0.9, { 0.95, 1.05 }, 400),
+	RadioCall = cue("RadioCall", "SFX", 0.8, { 1, 1 }),
+	-- Sanity and the voices
+	Whispers = cue("Whispers", "Voice", 0.6, { 0.9, 1.1 }, 70),
+	WispLoop = cue("WispLoop", "Voice", 0.5, { 0.95, 1.05 }, 80, nil, true),
 	-- Combat
 	Swing = cue("Swing", "SFX", 0.5, { 0.9, 1.15 }, 60),
 	MonsterHit = fb(cue("MonsterHit", "SFX", 0.8, { 0.9, 1.1 }, 120, BUILTIN.Thud), { 0.9, 1.15 }),
@@ -3907,7 +4437,7 @@ return SoundCues
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Strikes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3963,7 +4493,7 @@ return Strikes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">TimeUtil</string>
           <string name="Source"><![CDATA[--!strict
@@ -4021,7 +4551,7 @@ return TimeUtil
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">Trade</string>
           <string name="Source"><![CDATA[--!strict
@@ -4178,15 +4708,15 @@ return Trade
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="38">
+  <Item class="ServerScriptService" referent="41">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="39">
+    <Item class="Folder" referent="42">
       <Properties>
         <string name="Name">Lobby</string>
       </Properties>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">LobbyBoard</string>
           <string name="Source"><![CDATA[--!strict
@@ -4329,7 +4859,7 @@ return LobbyBoard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">LobbyMap</string>
           <string name="Source"><![CDATA[--!strict
@@ -5205,7 +5735,7 @@ return LobbyMap
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">LobbyProfile</string>
           <string name="Source"><![CDATA[--!strict
@@ -5316,7 +5846,7 @@ return LobbyProfile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">LobbyTrucks</string>
           <string name="Source"><![CDATA[--!strict
@@ -5813,7 +6343,7 @@ return LobbyTrucks
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="44">
+      <Item class="Script" referent="47">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -5867,7 +6397,7 @@ print("[99 Nights] Lobby ready")
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[--!strict
@@ -5938,7 +6468,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Leaderboard</string>
           <string name="Source"><![CDATA[--!strict
@@ -6058,7 +6588,7 @@ return Leaderboard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">PlaceLinks</string>
           <string name="Source"><![CDATA[--!strict
@@ -6142,7 +6672,7 @@ return PlaceLinks
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">RateLimiter</string>
           <string name="Source"><![CDATA[--!strict
@@ -6182,7 +6712,7 @@ return RateLimiter
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Security</string>
           <string name="Source"><![CDATA[--!strict
@@ -6252,36 +6782,36 @@ return Security
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="50">
+  <Item class="SoundService" referent="53">
     <Properties>
       <string name="Name">SoundService</string>
     </Properties>
-    <Item class="SoundGroup" referent="51">
+    <Item class="SoundGroup" referent="54">
       <Properties>
         <string name="Name">Ambience</string>
         <float name="Volume">0.8</float>
       </Properties>
     </Item>
-    <Item class="SoundGroup" referent="52">
+    <Item class="SoundGroup" referent="55">
       <Properties>
         <string name="Name">SFX</string>
         <float name="Volume">1</float>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="53">
+  <Item class="StarterPlayer" referent="56">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="54">
+    <Item class="StarterPlayerScripts" referent="57">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="55">
+      <Item class="Folder" referent="58">
         <Properties>
           <string name="Name">LobbyClient</string>
         </Properties>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">LobbyUI</string>
             <string name="Source"><![CDATA[--!strict
@@ -6685,7 +7215,7 @@ return LobbyUI
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="57">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">LobbyWatcher</string>
             <string name="Source"><![CDATA[--!strict
@@ -6793,7 +7323,7 @@ return LobbyWatcher
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="58">
+        <Item class="LocalScript" referent="61">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -6891,7 +7421,7 @@ LobbyWatcher.start()
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="62">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -7123,7 +7653,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">MonsterModels</string>
             <string name="Source"><![CDATA[--!strict
@@ -7955,7 +8485,7 @@ return MonsterModels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">UI</string>
             <string name="Source"><![CDATA[--!strict
@@ -8121,13 +8651,13 @@ return UI
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="62">
+  <Item class="Workspace" referent="65">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="63">
+    <Item class="Terrain" referent="66">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

@@ -14,6 +14,10 @@
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Locations = require(Shared.Locations)
+local Landmarks = require(script.Parent.Landmarks)
+
 local MapBuilder = {}
 
 export type MapInfo = {
@@ -25,6 +29,8 @@ export type MapInfo = {
 	campLights: { Light },
 	mainFire: BasePart, -- the camp's campfire embers (upgradable)
 	survivorSpots: { Vector3 }, -- hidden places lost survivors appear
+	helipad: Vector3, -- the Military Base landing pad (the ending's evac point)
+	heart: Vector3, -- the Heart of the Forest
 }
 
 local MAP_SEED = 990099
@@ -47,17 +53,8 @@ local PATHS: { { Vector3 } } = {
 	{ Vector3.new(35, 0, 25), Vector3.new(200, 0, 90), Vector3.new(420, 0, 40) }, -- east trail
 }
 
-local LOCATIONS: { { name: string, pos: Vector3, stage: number } } = {
-	{ name = "Abandoned Village", pos = VILLAGE, stage = 1 },
-	{ name = "Dark Lake", pos = LAKE, stage = 1 },
-	{ name = "Research Facility", pos = Vector3.new(0, 0, -460), stage = 5 },
-	{ name = "Abandoned Military Base", pos = Vector3.new(460, 0, 30), stage = 5 },
-	{ name = "Ancient Ruins", pos = Vector3.new(360, 0, 340), stage = 5 },
-	{ name = "Underground Tunnels", pos = Vector3.new(-400, 0, 300), stage = 5 },
-	{ name = "Hidden Caves", pos = Vector3.new(150, 0, 470), stage = 5 },
-	{ name = "Monster Territory", pos = Vector3.new(-470, 0, -60), stage = 3 },
-	{ name = "The Heart of the Forest", pos = Vector3.new(-120, 0, 480), stage = 8 },
-}
+-- The ten places (positions, sizes) live in Shared/Locations; the far ones
+-- are built by Landmarks.
 
 ------------------------------------------------------------------------------
 -- Helpers
@@ -411,6 +408,7 @@ local function buildForest(parent: Instance)
 				and (flat(p - LAKE)).Magnitude > LAKE_RADIUS + 14
 				and distToPaths(p) > 8
 				and density < 0.3
+				and Locations.clearOf(p)
 				and rng:NextNumber() > 0.12
 			if ok and (flat(p - VILLAGE)).Magnitude < 55 then
 				ok = rng:NextNumber() < 0.15
@@ -446,7 +444,7 @@ local function buildScatter(parent: Instance)
 		for _ = 1, 8 do
 			local x, z = rng:NextNumber(-HALF, HALF), rng:NextNumber(-HALF, HALF)
 			local p = Vector3.new(x, 0, z)
-			if (flat(p - CAMP)).Magnitude > minCamp and (flat(p - LAKE)).Magnitude > LAKE_RADIUS + 6 and distToPaths(p) > 6 then
+			if (flat(p - CAMP)).Magnitude > minCamp and (flat(p - LAKE)).Magnitude > LAKE_RADIUS + 6 and distToPaths(p) > 6 and Locations.clearOf(p, 4) then
 				local y = ground(x, z)
 				if y then
 					return Vector3.new(x, y, z)
@@ -1362,16 +1360,16 @@ end
 
 local function buildLocationMarkers(parent: Instance)
 	local f = folder("Locations", parent)
-	for _, loc in LOCATIONS do
+	for _, loc in Locations.list do
 		local marker = part({
-			name = loc.name,
+			name = loc.id,
 			size = Vector3.new(4, 4, 4),
 			cframe = CFrame.new(groundAt(loc.pos) + Vector3.new(0, 2, 0)),
 			transparency = 1,
 			collide = false,
 			shadow = false,
 		}, f)
-		marker:SetAttribute("BuiltInStage", loc.stage)
+		marker:SetAttribute("DisplayName", loc.name)
 	end
 end
 
@@ -1404,6 +1402,7 @@ function MapBuilder.build(): MapInfo
 	local camps = Workspace:FindFirstChild("Camps") or folder("Camps", Workspace)
 
 	buildTerrain()
+	Landmarks.shapeTerrain()
 	local spawnPad, lights, radio, mainFire = buildCamp(camps)
 	buildCrashSite(map)
 	buildVillage(map)
@@ -1412,6 +1411,7 @@ function MapBuilder.build(): MapInfo
 	local generators = buildGenerators(map)
 	local sites = buildSignalSites(map)
 	buildLootCrates(map)
+	local landmarks = Landmarks.build(map)
 	buildLocationMarkers(map)
 	buildBoundary(map)
 	local spots = survivorSpots()
@@ -1427,6 +1427,8 @@ function MapBuilder.build(): MapInfo
 		campLights = lights,
 		mainFire = mainFire,
 		survivorSpots = spots,
+		helipad = landmarks.helipad,
+		heart = landmarks.heart,
 	}
 end
 

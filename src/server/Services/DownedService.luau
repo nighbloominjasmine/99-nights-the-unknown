@@ -256,6 +256,13 @@ function DownedService.isDowned(player: Player): boolean
 	return downed[player] ~= nil
 end
 
+-- Picks a downed player up (the ending's rescue crew does this).
+function DownedService.rescue(player: Player)
+	if downed[player] then
+		revive(player, 0.5)
+	end
+end
+
 function DownedService.init()
 	notify = Remotes.get("Notify")
 	pcall(function()

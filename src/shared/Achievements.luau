@@ -42,6 +42,14 @@ Achievements.list = {
 	{ id = "Dealings", name = "Strange Dealings", description = "Trade with the Visitor 5 times.", stat = "VisitorTrades", goal = 5, xp = 250, secret = true },
 	{ id = "Merchant", name = "Fair Trade", description = "Complete 10 trades with other players.", stat = "Trades", goal = 10, xp = 200 },
 	{ id = "Errands", name = "Reliable", description = "Complete 25 missions.", stat = "MissionsCompleted", goal = 25, xp = 500 },
+	-- The story, the places and the ending
+	{ id = "FirstPage", name = "Whoever Finds This", description = "Find a page of M.'s diary.", stat = "PagesFound", goal = 1, xp = 75 },
+	{ id = "Archivist", name = "The Whole Story", description = "Find all 10 pages of M.'s diary.", stat = "PagesFound", goal = 10, xp = 1000 },
+	{ id = "Explorer", name = "Cartographer", description = "Discover all 10 places in the forest.", stat = "PlacesFound", goal = 10, xp = 600 },
+	{ id = "Escaped", name = "Extraction", description = "Be on the helicopter when it leaves on day 100.", stat = "Escapes", goal = 1, xp = 2500 },
+	{ id = "LeftBehind", name = "Part of the Forest", description = "Miss the helicopter.", stat = "LeftBehind", goal = 1, xp = 100, secret = true },
+	{ id = "Followed", name = "You Followed the Voices", description = "Follow the light all the way.", stat = "LuresFollowed", goal = 1, xp = 150, secret = true },
+	{ id = "Unbroken", name = "Unbroken", description = "Bring your sanity back from under 10%.", stat = "SanityRecovered", goal = 1, xp = 150 },
 } :: { Def }
 
 Achievements.byId = {} :: { [string]: Def }

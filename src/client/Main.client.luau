@@ -32,6 +32,8 @@ local SettingsController = require(Controllers.SettingsController)
 local ShopController = require(Controllers.ShopController)
 local PoseController = require(Controllers.PoseController)
 local ScareController = require(Controllers.ScareController)
+local LoreController = require(Controllers.LoreController)
+local EndingController = require(Controllers.EndingController)
 
 local all = {
 	AtmosphereController,
@@ -52,6 +54,8 @@ local all = {
 	ShopController,
 	PoseController,
 	ScareController,
+	LoreController,
+	EndingController,
 }
 
 for _, controller in all do

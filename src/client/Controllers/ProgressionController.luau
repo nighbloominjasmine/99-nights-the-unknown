@@ -1,6 +1,6 @@
 --!strict
 -- ProgressionController: the XP bar, "+XP" pop-ups and the Journal window
--- (Missions, Achievements, Looks, Stats). Display only: the server decides
+-- (Missions, Achievements, Story, Looks, Stats). Display only: the server decides
 -- every number and every unlock; equipping and rerolling are requests.
 --
 --   Open the Journal: J key, gamepad D-pad right, or the JOURNAL button.
@@ -12,9 +12,12 @@ local TweenService = game:GetService("TweenService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Achievements = require(Shared.Achievements)
 local Cosmetics = require(Shared.Cosmetics)
+local Locations = require(Shared.Locations)
+local Lore = require(Shared.Lore)
 local Remotes = require(Shared.Remotes)
 
 local UI = require(script.Parent.Parent.UI)
+local LoreController = require(script.Parent.LoreController)
 
 local C = UI.Colors
 local ProgressionController = {}
@@ -69,6 +72,10 @@ local STAT_LABELS = {
 	{ "MissionsCompleted", "Missions completed" },
 	{ "Trades", "Trades with players" },
 	{ "CluesFound", "Signal sources found" },
+	{ "PagesFound", "Diary pages found" },
+	{ "PlacesFound", "Places discovered" },
+	{ "Escapes", "Times rescued by helicopter" },
+	{ "LuresFollowed", "Times you followed the lights" },
 }
 
 ------------------------------------------------------------------------------
@@ -339,6 +346,116 @@ local function drawStats(p: Profile)
 	end
 end
 
+local function sectionHead(order: number, text: string)
+	local head = card(order, 26)
+	head.BackgroundTransparency = 1
+	UI.label({
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -24, 1, 0),
+		Text = text,
+		TextColor3 = C.accent,
+		FontFace = UI.Fonts.bold,
+		TextSize = 12,
+		Parent = head,
+	})
+end
+
+local function drawStory(p: Profile)
+	local pages, places = 0, 0
+	for _, page in Lore.list do
+		if (p.stats[Lore.statKey(page.id)] or 0) > 0 then
+			pages += 1
+		end
+	end
+	for _, loc in Locations.list do
+		if (p.stats["Place_" .. loc.id] or 0) > 0 then
+			places += 1
+		end
+	end
+	local head = card(0, 30)
+	head.BackgroundTransparency = 1
+	UI.label({
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -24, 1, 0),
+		Text = string.format("Diary pages %d / %d   ·   Places %d / %d", pages, #Lore.list, places, #Locations.list),
+		TextColor3 = C.accent,
+		FontFace = UI.Fonts.bold,
+		Parent = head,
+	})
+
+	local order = 1
+	sectionHead(order, "M.'S DIARY (pages stay found forever)")
+	for _, page in Lore.list do
+		order += 1
+		local found = (p.stats[Lore.statKey(page.id)] or 0) > 0
+		local loc = Locations.byId[page.location]
+		local c = card(order, 46)
+		if found then
+			c.BackgroundColor3 = Color3.fromRGB(58, 52, 40)
+		end
+		UI.label({
+			Position = UDim2.fromOffset(12, 4),
+			Size = UDim2.new(1, -130, 0, 20),
+			Text = string.format("%d.  %s", page.order, if found then page.title else "???"),
+			FontFace = UI.Fonts.bold,
+			TextColor3 = if found then C.text else C.dim,
+			Parent = c,
+		})
+		UI.label({
+			Position = UDim2.fromOffset(12, 24),
+			Size = UDim2.new(1, -130, 0, 16),
+			Text = if found
+				then "Found at " .. (if loc then loc.name else page.location)
+				else "Lies somewhere in " .. (if loc then loc.name else "the forest"),
+			TextColor3 = C.dim,
+			TextSize = 12,
+			Parent = c,
+		})
+		if found then
+			local id = page.id
+			local read = UI.button({
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -10, 0.5, 0),
+				Size = UDim2.fromOffset(100, 28),
+				Text = "Read",
+				TextSize = 12,
+				BackgroundColor3 = C.panel,
+				Parent = c,
+			})
+			read.Activated:Connect(function()
+				LoreController.open(id)
+			end)
+		end
+	end
+
+	order += 1
+	sectionHead(order, "PLACES")
+	for _, loc in Locations.list do
+		order += 1
+		local seen = (p.stats["Place_" .. loc.id] or 0) > 0
+		local c = card(order, 30)
+		UI.label({
+			Position = UDim2.fromOffset(12, 0),
+			Size = UDim2.new(0.6, 0, 1, 0),
+			Text = if seen then loc.name else "Unknown place",
+			FontFace = UI.Fonts.bold,
+			TextColor3 = if seen then C.text else C.dim,
+			Parent = c,
+		})
+		UI.label({
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 0),
+			Size = UDim2.new(0.4, 0, 1, 0),
+			Text = if seen then loc.subtitle else "",
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextColor3 = C.dim,
+			TextSize = 12,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = c,
+		})
+	end
+end
+
 local function redraw()
 	if not window.Visible then
 		return
@@ -362,6 +479,8 @@ local function redraw()
 		drawMissions(p)
 	elseif currentTab == "Achievements" then
 		drawAchievements(p)
+	elseif currentTab == "Story" then
+		drawStory(p)
 	elseif currentTab == "Looks" then
 		drawLooks(p)
 	else
@@ -453,10 +572,10 @@ local function build()
 	close.Activated:Connect(function()
 		ProgressionController.toggle()
 	end)
-	for i, name in { "Missions", "Achievements", "Looks", "Stats" } do
+	for i, name in { "Missions", "Achievements", "Story", "Looks", "Stats" } do
 		local b = UI.button({
-			Position = UDim2.fromOffset(18 + (i - 1) * 120, 48),
-			Size = UDim2.fromOffset(112, 30),
+			Position = UDim2.fromOffset(18 + (i - 1) * 116, 48),
+			Size = UDim2.fromOffset(110, 30),
 			Text = name,
 			TextSize = 13,
 			Parent = window,

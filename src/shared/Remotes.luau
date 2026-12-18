@@ -47,6 +47,9 @@ local NAMES = {
 	"LobbySync", -- server -> clients (lobby): {trucks = {id, members, size, seconds?, launching}}
 	"LobbyDepart", -- server -> client (lobby): (truckId) your truck is leaving now
 	"ReturnToLobby", -- client -> server (forest): ()
+	-- After Stage 8
+	"ShowPage", -- server -> client: (pageId) open a diary page you just picked up
+	"RunEnd", -- server -> client: {escaped, night, stats, crew} the ending's result screen
 }
 
 -- Each place creates only its own remotes, so nothing a client can fire goes
