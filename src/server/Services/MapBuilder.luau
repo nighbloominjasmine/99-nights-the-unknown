@@ -184,7 +184,8 @@ local function buildTerrain()
 	terrain.WaterReflectance = 0.6
 	terrain.WaterWaveSize = 0.08
 	terrain.WaterWaveSpeed = 6
-	terrain.Decoration = true -- animated grass blades; scaled down by device quality automatically
+	-- Grass blades (Terrain.Decoration) are switched on in default.project.json:
+	-- scripts aren't allowed to set that property (it needs plugin capability).
 
 	-- Base ground: top surface at y = 0.
 	local size = HALF * 2 + 160

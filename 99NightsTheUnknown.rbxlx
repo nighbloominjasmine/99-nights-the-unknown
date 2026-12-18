@@ -7038,7 +7038,8 @@ local function buildTerrain()
 	terrain.WaterReflectance = 0.6
 	terrain.WaterWaveSize = 0.08
 	terrain.WaterWaveSpeed = 6
-	terrain.Decoration = true -- animated grass blades; scaled down by device quality automatically
+	-- Grass blades (Terrain.Decoration) are switched on in default.project.json:
+	-- scripts aren't allowed to set that property (it needs plugin capability).
 
 	-- Base ground: top surface at y = 0.
 	local size = HALF * 2 + 160
@@ -17406,5 +17407,11 @@ return UI
       <int name="StreamingMinRadius">128</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
+    <Item class="Terrain" referent="97">
+      <Properties>
+        <string name="Name">Terrain</string>
+        <bool name="Decoration">true</bool>
+      </Properties>
+    </Item>
   </Item>
 </roblox>

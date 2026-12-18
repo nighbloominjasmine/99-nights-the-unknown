@@ -38,6 +38,12 @@
         "StreamingEnabled": true,
         "StreamingTargetRadius": 640,
         "StreamingMinRadius": 128
+      },
+      "Terrain": {
+        "$className": "Terrain",
+        "$properties": {
+          "Decoration": true
+        }
       }
     },
     "SoundService": {
