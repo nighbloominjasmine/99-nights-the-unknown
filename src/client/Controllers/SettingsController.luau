@@ -10,6 +10,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Remotes = require(Shared.Remotes)
@@ -20,6 +21,7 @@ local Effects = require(script.Parent.Parent.Effects)
 local UI = require(script.Parent.Parent.UI)
 local AtmosphereController = require(script.Parent.AtmosphereController)
 local FeedbackController = require(script.Parent.FeedbackController)
+local MonsterController = require(script.Parent.MonsterController)
 
 local SettingsController = {}
 
@@ -58,6 +60,7 @@ local function apply()
 	Effects.setReduced(s.reducedEffects)
 	AtmosphereController.setReduceFlashing(s.reduceFlashing)
 	FeedbackController.setReduceFlashing(s.reduceFlashing)
+	MonsterController.setComfort(s.jumpscares, s.reduceFlashing)
 	UI.setUserScale(s.uiScale)
 end
 
@@ -248,7 +251,8 @@ local function redraw()
 		toggle(0, "Camera shake", "shake", "Hits, the King's footsteps and fear.")
 		toggle(44, "Reduce flashing", "reduceFlashing", "Softer lightning and damage flashes.")
 		toggle(88, "Fewer particles", "reducedEffects", "Lighter effects for slower devices.")
-		scaleStepper(132)
+		toggle(132, "Jumpscares", "jumpscares", "A monster's face fills the screen when it hits you.")
+		scaleStepper(176)
 	else
 		local which = device()
 		UI.label({ Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 0, 24), Text = which .. " controls", FontFace = UI.Fonts.bold, Parent = body })
@@ -305,6 +309,44 @@ local function build()
 	UI.label({ Position = UDim2.fromOffset(18, 10), Size = UDim2.fromOffset(200, 30), Text = "SETTINGS", FontFace = UI.Fonts.title, TextSize = 22, Parent = window })
 	local close = UI.button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.fromOffset(34, 30), Text = "✕", Parent = window })
 	close.Activated:Connect(SettingsController.toggle)
+
+	-- Back to the lobby (only in the published game, where a lobby exists).
+	-- Press twice: the first press only asks.
+	local lobbyButton = UI.button({
+		Name = "ReturnToLobby",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -54, 0, 10),
+		Size = UDim2.fromOffset(150, 30),
+		Text = "Return to lobby",
+		TextSize = 13,
+		BackgroundColor3 = Color3.fromRGB(70, 40, 36),
+		Visible = Workspace:GetAttribute("LobbyAvailable") == true,
+		Parent = window,
+	})
+	Workspace:GetAttributeChangedSignal("LobbyAvailable"):Connect(function()
+		lobbyButton.Visible = Workspace:GetAttribute("LobbyAvailable") == true
+	end)
+	local armedUntil = 0
+	lobbyButton.Activated:Connect(function()
+		local now = os.clock()
+		if now < armedUntil then
+			armedUntil = 0
+			lobbyButton.Text = "Leaving..."
+			Remotes.get("ReturnToLobby"):FireServer()
+			task.delay(4, function()
+				lobbyButton.Text = "Return to lobby"
+			end)
+		else
+			armedUntil = now + 3
+			lobbyButton.Text = "Sure? Press again"
+			task.delay(3, function()
+				if os.clock() >= armedUntil then
+					lobbyButton.Text = "Return to lobby"
+				end
+			end)
+		end
+	end)
+
 	for i, name in { "Sound", "Comfort", "Controls" } do
 		local b = UI.button({ Position = UDim2.fromOffset(18 + (i - 1) * 120, 48), Size = UDim2.fromOffset(112, 30), Text = name, TextSize = 13, Parent = window })
 		b.Activated:Connect(function()

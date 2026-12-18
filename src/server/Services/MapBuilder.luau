@@ -608,6 +608,244 @@ local function tent(cf: CFrame, color: Color3, parent: Instance)
 	end
 end
 
+-- A cylinder whose axis runs along the CFrame's X axis (Roblox cylinders do).
+local function cyl(len: number, diameter: number, cf: CFrame, color: Color3, material: Enum.Material, parent: Instance, collide: boolean?): BasePart
+	return part({
+		name = "Wood",
+		shape = Enum.PartType.Cylinder,
+		size = Vector3.new(len, diameter, diameter),
+		cframe = cf,
+		color = color,
+		material = material,
+		collide = collide,
+	}, parent)
+end
+
+-- A stick from a to b (thin block), for tripods, axes, poles and ropes.
+local function stick(a: Vector3, b: Vector3, thickness: number, color: Color3, material: Enum.Material, parent: Instance, collide: boolean?): BasePart
+	return part({
+		name = "Stick",
+		size = Vector3.new(thickness, thickness, (b - a).Magnitude),
+		-- lookAt needs an up vector that isn't parallel to the stick.
+		cframe = CFrame.lookAt((a + b) / 2, b, if math.abs((b - a).Unit.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis),
+		color = color,
+		material = material,
+		collide = collide,
+	}, parent)
+end
+
+-- Words painted or scratched on a part's face.
+local function scrawl(p: BasePart, face: Enum.NormalId, text: string, color: Color3, font: Enum.Font): SurfaceGui
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 1
+	gui.Parent = p
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextScaled = true
+	label.TextWrapped = true
+	label.Font = font
+	label.TextColor3 = color
+	label.Parent = gui
+	return gui
+end
+
+-- A string of warm bulbs sagging between two points. Bulbs are tagged
+-- CampBulb so the Power Outage turns them off with the lamps.
+local function stringLights(a: Vector3, b: Vector3, parent: Instance)
+	local n = math.max(2, math.floor((b - a).Magnitude / 2.6))
+	local sag = (b - a).Magnitude * 0.06
+	local prev = a
+	for i = 1, n do
+		local t = i / n
+		local p = a:Lerp(b, t) - Vector3.new(0, math.sin(t * math.pi) * sag, 0)
+		stick(prev, p, 0.08, Color3.fromRGB(20, 20, 20), Enum.Material.SmoothPlastic, parent, false)
+		if i < n then
+			local bulb = part({
+				name = "StringBulb",
+				shape = Enum.PartType.Ball,
+				size = Vector3.new(0.35, 0.35, 0.35),
+				cframe = CFrame.new(p - Vector3.new(0, 0.25, 0)),
+				color = Color3.fromRGB(255, 196, 120),
+				material = Enum.Material.Neon,
+				collide = false,
+				shadow = false,
+			}, parent)
+			CollectionService:AddTag(bulb, "CampBulb")
+			if i % 4 == 2 then
+				local light = Instance.new("PointLight")
+				light.Color = Color3.fromRGB(255, 180, 110)
+				light.Range = 10
+				light.Brightness = 0.7
+				light.Shadows = false
+				light.Parent = bulb
+			end
+		end
+		prev = p
+	end
+end
+
+-- Everything that makes the camp look lived in (and a little desperate).
+-- Small props don't collide, so they never trap a player or block building.
+local function buildCampDetails(camp: Instance, c: Vector3)
+	local props = folder("Props", camp)
+	local darkWood = Color3.fromRGB(58, 42, 30)
+	local metal = Color3.fromRGB(46, 46, 50)
+
+	-- A pot hanging from a tripod over the fire.
+	local apex = c + Vector3.new(0, 6.2, 0)
+	for i = 0, 2 do
+		local a = i / 3 * math.pi * 2 + 0.3
+		stick(c + Vector3.new(math.cos(a) * 4.2, 0, math.sin(a) * 4.2), apex + Vector3.new(0, 0.4, 0), 0.32, darkWood, Enum.Material.Wood, props, false)
+	end
+	stick(apex, apex - Vector3.new(0, 1.6, 0), 0.08, metal, Enum.Material.Metal, props, false)
+	cyl(1.2, 1.6, CFrame.new(apex - Vector3.new(0, 2.3, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(30, 30, 32), Enum.Material.Metal, props, false)
+
+	-- Firewood stacked by a chopping block, with the axe still in it.
+	local pile = groundAt(c + Vector3.new(-13, 0, 2))
+	for layer = 0, 2 do
+		for i = 0, 3 - layer do
+			local x = (i - (3 - layer) / 2) * 0.95
+			cyl(4.4, 0.9, CFrame.new(pile + Vector3.new(x, 0.45 + layer * 0.8, 0)) * CFrame.Angles(0, math.rad(90 + (i * 7) % 11), 0), Color3.fromRGB(96 - layer * 8, 70, 48), Enum.Material.Wood, props, layer == 0)
+		end
+	end
+	local block = groundAt(c + Vector3.new(-13.5, 0, 7))
+	cyl(1.6, 2.4, CFrame.new(block + Vector3.new(0, 0.8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(92, 70, 50), Enum.Material.Wood, props, true)
+	local bite = block + Vector3.new(0.2, 1.65, 0)
+	stick(bite + Vector3.new(0, 0.1, 0), bite + Vector3.new(1.6, 2.4, 0.4), 0.22, Color3.fromRGB(120, 92, 60), Enum.Material.Wood, props, false)
+	part({ name = "AxeHead", size = Vector3.new(0.14, 0.55, 0.9), cframe = CFrame.new(bite + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0.25, 0.6), color = Color3.fromRGB(120, 120, 126), material = Enum.Material.Metal, collide = false }, props)
+	for i = 1, 7 do
+		local a = i * 2.1
+		part({ name = "Chip", size = Vector3.new(0.5, 0.08, 0.25), cframe = CFrame.new(groundAt(block + Vector3.new(math.cos(a) * (1.5 + i % 3 * 0.4), 0, math.sin(a) * 1.8)) + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, a, 0), color = Color3.fromRGB(150, 118, 80), material = Enum.Material.Wood, collide = false, shadow = false }, props)
+	end
+
+	-- A lean-to tarp shelter with supplies under it, open toward the fire.
+	local shelter = CFrame.new(groundAt(c + Vector3.new(15, 0, 2))) * CFrame.Angles(0, math.pi / 2, 0)
+	local function at(x: number, y: number, z: number): Vector3
+		return (shelter * CFrame.new(x, y, z)).Position
+	end
+	for _, x in { -4.2, 4.2 } do
+		stick(at(x, 0, 0), at(x, 6.2, 0), 0.4, darkWood, Enum.Material.Wood, props, true)
+		stick(at(x, 6, 0), at(x * 1.25, 0, -2.6), 0.06, Color3.fromRGB(170, 160, 130), Enum.Material.Fabric, props, false) -- guy rope
+	end
+	stick(at(-4.6, 6, 0), at(4.6, 6, 0), 0.32, darkWood, Enum.Material.Wood, props, false)
+	part({ name = "Tarp", size = Vector3.new(9.4, 0.12, 8.4), cframe = shelter * CFrame.new(0, 3.15, 3) * CFrame.Angles(0.76, 0, 0), color = Color3.fromRGB(46, 70, 92), material = Enum.Material.Fabric }, props)
+	part({ name = "SupplyCrate", size = Vector3.new(2.4, 1.8, 2), cframe = shelter * CFrame.new(-2.6, 0.9, 3.4) * CFrame.Angles(0, 0.2, 0), color = Color3.fromRGB(104, 80, 54), material = Enum.Material.WoodPlanks }, props)
+	part({ name = "SupplyCrate", size = Vector3.new(2, 1.4, 1.8), cframe = shelter * CFrame.new(-2.4, 2.5, 3.5) * CFrame.Angles(0, -0.15, 0), color = Color3.fromRGB(96, 74, 50), material = Enum.Material.WoodPlanks, collide = false }, props)
+	part({ name = "Cooler", size = Vector3.new(2.2, 1.4, 1.3), cframe = shelter * CFrame.new(0.4, 0.7, 3.8), color = Color3.fromRGB(200, 204, 210), material = Enum.Material.SmoothPlastic, collide = false }, props)
+	part({ name = "CoolerLid", size = Vector3.new(2.3, 0.25, 1.4), cframe = shelter * CFrame.new(0.4, 1.5, 3.8), color = Color3.fromRGB(40, 90, 150), material = Enum.Material.SmoothPlastic, collide = false }, props)
+	part({ name = "GasCan", size = Vector3.new(0.9, 1.4, 1.6), cframe = shelter * CFrame.new(2.8, 0.7, 2.6) * CFrame.Angles(0, 0.4, 0), color = Color3.fromRGB(150, 32, 28), material = Enum.Material.Metal, collide = false }, props)
+	cyl(3.6, 1.1, shelter * CFrame.new(2.2, 0.45, 4.8), Color3.fromRGB(62, 84, 52), Enum.Material.Fabric, props, false) -- rolled sleeping bag
+	local lantern = part({ name = "Lantern", size = Vector3.new(0.5, 0.7, 0.5), cframe = shelter * CFrame.new(-2.6, 2.15, 3.0), color = Color3.fromRGB(255, 190, 110), material = Enum.Material.Neon, collide = false, shadow = false }, props)
+	CollectionService:AddTag(lantern, "CampBulb")
+
+	-- Strings of bulbs between the lamp posts.
+	local function lampTop(offset: Vector3): Vector3
+		return groundAt(c + offset) + Vector3.new(0, 8.6, 0)
+	end
+	stringLights(lampTop(Vector3.new(20, 0, 12)), lampTop(Vector3.new(-20, 0, 12)), props)
+	stringLights(lampTop(Vector3.new(20, 0, -20)), lampTop(Vector3.new(-22, 0, -20)), props)
+	stringLights(lampTop(Vector3.new(-20, 0, 12)), lampTop(Vector3.new(-22, 0, -20)), props)
+
+	-- The tally board: someone counted the nights here before you. They
+	-- stopped at 64.
+	local boardPos = groundAt(c + Vector3.new(0, 0, -17))
+	for _, x in { -3.2, 3.2 } do
+		stick(boardPos + Vector3.new(x, 0, 0), boardPos + Vector3.new(x, 5.6, 0), 0.4, darkWood, Enum.Material.Wood, props, true)
+	end
+	local board = part({ name = "TallyBoard", size = Vector3.new(7.4, 3.6, 0.3), cframe = CFrame.new(boardPos + Vector3.new(0, 3.6, 0)) * CFrame.Angles(0, math.pi, 0), color = Color3.fromRGB(110, 86, 60), material = Enum.Material.WoodPlanks }, props)
+	local tally = Instance.new("SurfaceGui")
+	tally.Name = "Tally"
+	tally.Face = Enum.NormalId.Front
+	tally.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	tally.PixelsPerStud = 40
+	tally.LightInfluence = 1
+	tally.Parent = board
+	local ink = Color3.fromRGB(30, 22, 16)
+	for i = 0, 63 do
+		local group, k = i // 5, i % 5
+		local gx = 12 + (group % 7) * 40
+		local gy = 12 + (group // 7) * 34
+		local mark = Instance.new("Frame")
+		mark.BorderSizePixel = 0
+		mark.BackgroundColor3 = ink
+		if k < 4 then
+			mark.Position = UDim2.fromOffset(gx + k * 7, gy)
+			mark.Size = UDim2.fromOffset(3, 24)
+		else
+			mark.AnchorPoint = Vector2.new(0.5, 0.5)
+			mark.Position = UDim2.fromOffset(gx + 11, gy + 12)
+			mark.Size = UDim2.fromOffset(34, 3)
+			mark.Rotation = -55
+		end
+		mark.Parent = tally
+	end
+	local warn = Instance.new("TextLabel")
+	warn.Position = UDim2.fromOffset(8, 104)
+	warn.Size = UDim2.new(1, -16, 0, 34)
+	warn.BackgroundTransparency = 1
+	warn.Text = "IT KNOWS OUR VOICES"
+	warn.TextScaled = true
+	warn.Font = Enum.Font.Antique
+	warn.TextColor3 = Color3.fromRGB(110, 20, 16)
+	warn.Parent = tally
+	part({ name = "Photo", size = Vector3.new(0.9, 1.1, 0.05), cframe = board.CFrame * CFrame.new(-3.0, 1.1, -0.18) * CFrame.Angles(0, 0, 0.15), color = Color3.fromRGB(196, 188, 170), material = Enum.Material.SmoothPlastic, collide = false }, props)
+
+	-- A signpost someone made from scraps.
+	local post = groundAt(c + Vector3.new(-21, 0, -3))
+	stick(post, post + Vector3.new(0, 7, 0), 0.45, darkWood, Enum.Material.Wood, props, true)
+	local targets: { { pos: Vector3, text: string } } = {
+		{ pos = VILLAGE, text = "VILLAGE" },
+		{ pos = LAKE, text = "LAKE" },
+		{ pos = Vector3.new(-82, 0, 28), text = "THE CAR" },
+	}
+	for i, target in targets do
+		local dir = flat(target.pos - c).Unit
+		-- Turn the board so its long side (+X) points at the place.
+		local yaw = math.atan2(-dir.Z, dir.X)
+		local sign = part({
+			name = "Sign",
+			size = Vector3.new(3.4, 0.7, 0.18),
+			cframe = CFrame.new(post + Vector3.new(0, 6.6 - i * 0.95, 0)) * CFrame.Angles(0, yaw, 0) * CFrame.new(1.6, 0, 0),
+			color = Color3.fromRGB(126 - i * 8, 98, 70),
+			material = Enum.Material.WoodPlanks,
+			collide = false,
+		}, props)
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+			scrawl(sign, face, target.text, Color3.fromRGB(240, 232, 210), Enum.Font.Antique)
+		end
+	end
+
+	-- Bedrolls where you wake up (on the spawn pad: flat, no collisions).
+	for i, x in { -4.5, 0, 4.5 } do
+		local roll = CFrame.new(groundAt(c + Vector3.new(x, 0, 18 + (i % 2) * 1.2)) + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, (i - 2) * 0.12, 0)
+		local colors = { Color3.fromRGB(58, 78, 56), Color3.fromRGB(110, 46, 38), Color3.fromRGB(52, 62, 92) }
+		part({ name = "Bedroll", size = Vector3.new(2.6, 0.3, 6), cframe = roll, color = colors[i], material = Enum.Material.Fabric, collide = false, shadow = false }, props)
+		part({ name = "Pillow", size = Vector3.new(1.8, 0.45, 1.1), cframe = roll * CFrame.new(0, 0.3, -2.3), color = Color3.fromRGB(190, 182, 164), material = Enum.Material.Fabric, collide = false, shadow = false }, props)
+	end
+
+	-- Blankets over two seat logs, and rubbish nobody had the heart to clear.
+	for _, a in { math.pi / 4, math.pi * 5 / 4 } do
+		part({ name = "Blanket", size = Vector3.new(2.6, 0.12, 2.2), cframe = CFrame.new(c + Vector3.new(math.cos(a) * 9, 1.62, math.sin(a) * 9)) * CFrame.Angles(0, -a, 0.1), color = Color3.fromRGB(128, 52, 44), material = Enum.Material.Fabric, collide = false }, props)
+	end
+	local litter: { { at: Vector3, size: Vector3, color: Color3 } } = {
+		{ at = Vector3.new(4, 0, 5), size = Vector3.new(0.35, 0.6, 0.35), color = Color3.fromRGB(170, 40, 34) },
+		{ at = Vector3.new(-3, 0, 6.5), size = Vector3.new(0.35, 0.6, 0.35), color = Color3.fromRGB(190, 190, 196) },
+		{ at = Vector3.new(7.5, 0, -3), size = Vector3.new(0.3, 0.9, 0.3), color = Color3.fromRGB(60, 110, 70) },
+		{ at = Vector3.new(-6, 0, -9), size = Vector3.new(1.6, 1.2, 0.9), color = Color3.fromRGB(70, 80, 60) }, -- backpack
+		{ at = Vector3.new(10, 0, 9), size = Vector3.new(0.35, 0.6, 0.35), color = Color3.fromRGB(170, 40, 34) },
+	}
+	for i, l in litter do
+		local spot = groundAt(c + l.at)
+		local tipped = if i % 2 == 0 then CFrame.Angles(0, i, math.rad(90)) else CFrame.Angles(0, i, 0)
+		part({ name = "Litter", size = l.size, cframe = CFrame.new(spot + Vector3.new(0, l.size.Y / 2, 0)) * tipped, color = l.color, material = if i == 4 then Enum.Material.Fabric else Enum.Material.Metal, collide = false }, props)
+	end
+end
+
 local function buildCamp(parent: Instance): (SpawnLocation, { Light }, BasePart, BasePart)
 	-- The camp is the one place every player navigates by (its firelight is
 	-- the landmark at night), so it is a Persistent model: always loaded on
@@ -743,6 +981,8 @@ local function buildCamp(parent: Instance): (SpawnLocation, { Light }, BasePart,
 	radioPrompt.HoldDuration = 1
 	radioPrompt.Parent = radio
 
+	buildCampDetails(camp, c)
+
 	-- Spawn pad (invisible) in the camp clearing.
 	local spawnPad = Instance.new("SpawnLocation")
 	spawnPad.Name = "CampSpawn"
@@ -818,6 +1058,93 @@ local function buildCrashSite(parent: Instance)
 	smoke.RiseVelocity = 3
 	smoke.Size = 5
 	smoke.Parent = headlight
+
+	-- What happened here, told by the wreckage.
+	local front = flat(cf.LookVector).Unit
+	local right = flat(cf.RightVector).Unit
+	local function on(offset: Vector3): Vector3
+		return groundAt(pos + offset)
+	end
+
+	-- Skid marks behind the car, swerving off the road.
+	for _, side in { -1.8, 1.8 } do
+		local prev: Vector3? = nil
+		for i = 0, 8 do
+			local back = 30 - i * 3
+			local sway = math.sin(i * 0.5) * 1.2
+			local p = on(-front * back + right * (side + sway)) + Vector3.new(0, 0.06, 0)
+			if prev then
+				part({
+					name = "SkidMark",
+					size = Vector3.new(0.9, 0.08, (p - prev).Magnitude + 0.2),
+					cframe = CFrame.lookAt((prev + p) / 2, p),
+					color = Color3.fromRGB(26, 24, 22),
+					material = Enum.Material.Ground,
+					collide = false,
+					shadow = false,
+				}, site)
+			end
+			prev = p
+		end
+	end
+
+	-- The tree it hit: a snapped stump, and the trunk lying across the ground.
+	local hit = on(front * 10 + right * -1)
+	cyl(3.2, 2.2, CFrame.new(hit + Vector3.new(0, 1.6, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(70, 52, 38), Enum.Material.Wood, site, true)
+	for i = 0, 4 do
+		local a = i / 5 * math.pi * 2
+		part({ name = "Splinter", size = Vector3.new(0.3, 1.2 + (i % 2) * 0.6, 0.3), cframe = CFrame.new(hit + Vector3.new(math.cos(a) * 0.8, 3.5, math.sin(a) * 0.8)) * CFrame.Angles(math.cos(a) * 0.3, 0, math.sin(a) * 0.3), color = Color3.fromRGB(176, 140, 96), material = Enum.Material.Wood, collide = false }, site)
+	end
+	local fallDir = (front + right * 0.6).Unit
+	local trunkMid = on(front * 10 + fallDir * 9) + Vector3.new(0, 1.1, 0)
+	cyl(16, 2, CFrame.lookAt(trunkMid, trunkMid + fallDir) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(66, 50, 36), Enum.Material.Wood, site, true)
+	for i = 0, 3 do
+		part({ name = "DeadNeedles", shape = Enum.PartType.Ball, size = Vector3.new(4.5, 4.5, 4.5), cframe = CFrame.new(trunkMid + fallDir * (5 + i * 1.6) + Vector3.new(0, 1.2, 0) + right * ((i % 2) - 0.5) * 2), color = Color3.fromRGB(70, 62, 40), material = Enum.Material.Grass, collide = false }, site)
+	end
+
+	-- A fire still burning in the engine under a buckled hood.
+	part({ name = "Hood", size = Vector3.new(6.6, 0.25, 4.2), cframe = cf * CFrame.new(0, 1.9, -5.4) * CFrame.Angles(math.rad(28), 0, math.rad(6)), color = paint, material = Enum.Material.Metal }, site)
+	local engine = part({ name = "EngineFire", size = Vector3.new(2, 0.5, 2), cframe = cf * CFrame.new(0, 1.4, -5.6), color = Color3.fromRGB(255, 90, 20), material = Enum.Material.Neon, collide = false, shadow = false }, site)
+	local fire = Instance.new("Fire")
+	fire.Size = 3
+	fire.Heat = 7
+	fire.Color = Color3.fromRGB(255, 120, 40)
+	fire.SecondaryColor = Color3.fromRGB(200, 40, 10)
+	fire.Parent = engine
+	local engineSmoke = Instance.new("Smoke")
+	engineSmoke.Color = Color3.fromRGB(30, 30, 30)
+	engineSmoke.Opacity = 0.25
+	engineSmoke.RiseVelocity = 6
+	engineSmoke.Size = 6
+	engineSmoke.Parent = engine
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 120, 50)
+	glow.Range = 16
+	glow.Brightness = 1.6
+	glow.Parent = engine
+	CollectionService:AddTag(glow, "Flicker")
+
+	-- The driver's door, torn off, and glass everywhere.
+	local doorAt = on(right * 6 - front * 1) + Vector3.new(0, 0.2, 0)
+	part({ name = "Door", size = Vector3.new(0.25, 3.8, 3.4), cframe = CFrame.new(doorAt) * CFrame.Angles(0, math.atan2(front.X, front.Z), math.rad(84)), color = paint, material = Enum.Material.Metal }, site)
+	for i = 1, 10 do
+		local a = i * 2.39
+		local r = 2 + (i % 4) * 1.3
+		part({ name = "Glass", size = Vector3.new(0.4, 0.05, 0.3), cframe = CFrame.new(on(front * 7.5 + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)) + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, a, 0), color = Color3.fromRGB(170, 200, 210), material = Enum.Material.Glass, transparency = 0.3, collide = false, shadow = false }, site)
+	end
+
+	-- A suitcase burst open, clothes thrown across the grass.
+	local case = on(-right * 6 - front * 3) + Vector3.new(0, 0.3, 0)
+	part({ name = "Suitcase", size = Vector3.new(3, 0.6, 2.2), cframe = CFrame.new(case) * CFrame.Angles(0, 0.4, 0), color = Color3.fromRGB(70, 40, 32), material = Enum.Material.Leather }, site)
+	part({ name = "SuitcaseLid", size = Vector3.new(3, 0.3, 2.2), cframe = CFrame.new(case + Vector3.new(0.4, 0.9, 1.4)) * CFrame.Angles(math.rad(-70), 0.4, 0), color = Color3.fromRGB(70, 40, 32), material = Enum.Material.Leather, collide = false }, site)
+	for i = 1, 5 do
+		local spot = on(-right * (7 + i * 1.3) - front * (2 + (i % 3) * 1.5)) + Vector3.new(0, 0.06, 0)
+		local colors = { Color3.fromRGB(140, 150, 170), Color3.fromRGB(180, 60, 50), Color3.fromRGB(210, 200, 180), Color3.fromRGB(50, 60, 80), Color3.fromRGB(90, 110, 70) }
+		part({ name = "Clothes", size = Vector3.new(1.6, 0.1, 1.2), cframe = CFrame.new(spot) * CFrame.Angles(0, i * 1.3, 0), color = colors[i], material = Enum.Material.Fabric, collide = false, shadow = false }, site)
+	end
+
+	-- A dark handprint smeared down the side window.
+	part({ name = "Handprint", size = Vector3.new(0.05, 1.4, 0.9), cframe = cf * CFrame.new(3.22, 2.6, 0.6) * CFrame.Angles(0, 0, math.rad(-8)), color = Color3.fromRGB(70, 12, 10), material = Enum.Material.SmoothPlastic, collide = false, shadow = false }, site)
 end
 
 local function cabin(origin: Vector3, yaw: number, parent: Instance)

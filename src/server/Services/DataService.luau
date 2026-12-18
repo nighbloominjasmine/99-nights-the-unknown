@@ -33,7 +33,7 @@ local SaveData = require(Shared.SaveData)
 local SessionLock = require(Shared.SessionLock)
 local Signal = require(Shared.Signal)
 
-local STORE_NAME = "PlayerProfiles_v1"
+local STORE_NAME = SaveData.StoreName
 local LOCK_TIMEOUT = 1800
 local AUTOSAVE_SECONDS = 120
 local LOAD_ATTEMPTS = 7
@@ -144,7 +144,7 @@ local function waitForBudget()
 end
 
 local function keyFor(userId: number): string
-	return "player_" .. userId
+	return SaveData.keyFor(userId)
 end
 
 ------------------------------------------------------------------------------

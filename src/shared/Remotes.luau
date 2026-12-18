@@ -42,14 +42,34 @@ local NAMES = {
 	-- Stage 7
 	"ShopAction", -- client -> server: ("buy", shopItemId)
 	"ShopSync", -- server -> client: {items = {id, onSale, price?, owned, total}, canBuy}
+	-- Lobby
+	"LobbyAction", -- client -> server (lobby): ("seats", n) | ("go") | ("leave")
+	"LobbySync", -- server -> clients (lobby): {trucks = {id, members, size, seconds?, launching}}
+	"LobbyDepart", -- server -> client (lobby): (truckId) your truck is leaving now
+	"ReturnToLobby", -- client -> server (forest): ()
 }
+
+-- Each place creates only its own remotes, so nothing a client can fire goes
+-- unheard (unheard events queue up on the server).
+local LOBBY = { "Notify", "LobbyAction", "LobbySync", "LobbyDepart" }
+local LOBBY_ONLY = { LobbyAction = true, LobbySync = true, LobbyDepart = true }
 
 local Remotes = {}
 
 local folder: Folder? = nil
 
-function Remotes.init()
+-- `place` is "lobby" in the lobby place; the forest calls it with nothing.
+function Remotes.init(place: string?)
 	assert(RunService:IsServer(), "Remotes.init is server-only")
+	local list = LOBBY
+	if place ~= "lobby" then
+		list = {}
+		for _, name in NAMES do
+			if not LOBBY_ONLY[name] then
+				table.insert(list, name)
+			end
+		end
+	end
 	local f = ReplicatedStorage:FindFirstChild("Remotes") :: Folder?
 	if not f then
 		local created = Instance.new("Folder")
@@ -57,7 +77,7 @@ function Remotes.init()
 		created.Parent = ReplicatedStorage
 		f = created
 	end
-	for _, name in NAMES do
+	for _, name in list do
 		if not (f :: Folder):FindFirstChild(name) then
 			local remote = Instance.new("RemoteEvent")
 			remote.Name = name

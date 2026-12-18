@@ -28,7 +28,7 @@ for name, comment in names:
     else:
         errors.append(f"{name}: comment must say 'client -> server' or 'server -> client'")
 
-server_files = list((root / "src/server").rglob("*.luau"))
+server_files = list((root / "src/server").rglob("*.luau")) + list((root / "src/lobby/server").rglob("*.luau"))
 connected = {}
 for f in server_files:
     # Ignore comments (Guard's own docs show an example call).

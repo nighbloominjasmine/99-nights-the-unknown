@@ -10,6 +10,12 @@
 local SaveData = {}
 
 SaveData.Version = 1
+-- Where profiles live. The forest's DataService reads and writes them; the
+-- lobby only reads them (to show your level), so both use these.
+SaveData.StoreName = "PlayerProfiles_v1"
+function SaveData.keyFor(userId: number): string
+	return "player_" .. userId
+end
 SaveData.MaxStats = 200 -- distinct stat keys kept
 SaveData.MaxStatValue = 1e12
 
@@ -24,6 +30,7 @@ export type Settings = {
 	shake: boolean, -- camera shake
 	reduceFlashing: boolean, -- softer lightning and damage flashes
 	reducedEffects: boolean, -- fewer particles
+	jumpscares: boolean, -- a monster's face fills the screen when it hits you
 	uiScale: number, -- 0.8..1.25
 }
 
@@ -63,6 +70,7 @@ function SaveData.defaultSettings(): Settings
 		shake = true,
 		reduceFlashing = false,
 		reducedEffects = false,
+		jumpscares = true,
 		uiScale = 1,
 	}
 end
@@ -93,6 +101,9 @@ function SaveData.sanitizeSettings(raw: any): Settings
 	end
 	if typeof(raw.reducedEffects) == "boolean" then
 		s.reducedEffects = raw.reducedEffects
+	end
+	if typeof(raw.jumpscares) == "boolean" then
+		s.jumpscares = raw.jumpscares
 	end
 	if typeof(raw.uiScale) == "number" and raw.uiScale == raw.uiScale then
 		s.uiScale = math.clamp(math.floor(raw.uiScale * 20 + 0.5) / 20, 0.8, 1.25)

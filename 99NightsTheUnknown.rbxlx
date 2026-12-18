@@ -655,6 +655,21 @@ Config.Multiplayer = {
 	PingSeconds = 8,
 }
 
+-- The lobby (a second place in the same experience, Lobby.rbxlx). Survivors
+-- board a truck together and are teleported into their own private forest
+-- server. Place ids of 0 mean "find the other place of this experience"
+-- (works when the experience has exactly two places: the lobby and the game).
+Config.Lobby = {
+	MaxPartySize = 6, -- seats per truck (the forest holds 6)
+	Trucks = 4,
+	WaitSeconds = 20, -- countdown after the first survivor boards
+	FullWaitSeconds = 5, -- countdown once every seat is taken
+	GoSeconds = 3, -- after the driver presses GO
+	TeleportRetries = 3,
+	GamePlaceId = 0, -- the forest; 0 = auto
+	LobbyPlaceId = 0, -- the lobby; 0 = auto
+}
+
 -- Scripted story beats. Monster, region and boss content arrives in later
 -- stages; for now these nights announce themselves and set weather.
 export type Milestone = {
@@ -2665,6 +2680,145 @@ return Progression
       </Item>
       <Item class="ModuleScript" referent="25">
         <Properties>
+          <string name="Name">Queue</string>
+          <string name="Source"><![CDATA[--!strict
+-- Queue: the lobby's trucks. Pure Luau (tested in tests/Queue.spec.luau).
+--
+-- Each truck takes a group into the forest. Walk into its circle to board;
+-- the first one in is the driver and picks how many seats (1 to 6). The
+-- truck leaves when its countdown runs out, sooner when every seat is
+-- taken, and right away if the driver says go. Nobody can board a truck
+-- that is already leaving.
+
+local Queue = {}
+
+export type Rules = {
+	maxSize: number, -- seats at most (6: the game's server size)
+	waitSeconds: number, -- countdown once the first survivor boards
+	fullWaitSeconds: number, -- countdown once every seat is taken
+	goSeconds: number, -- countdown after the driver presses GO
+}
+
+export type Truck = {
+	id: string,
+	members: { number }, -- user ids, in boarding order; [1] drives
+	size: number, -- seats offered (the driver's choice)
+	departAt: number?, -- clock time it leaves, or nil while empty
+	launching: boolean, -- teleport under way: nobody boards
+}
+
+function Queue.new(id: string, rules: Rules): Truck
+	return { id = id, members = {}, size = rules.maxSize, departAt = nil, launching = false }
+end
+
+function Queue.has(t: Truck, userId: number): boolean
+	return table.find(t.members, userId) ~= nil
+end
+
+function Queue.driver(t: Truck): number?
+	return t.members[1]
+end
+
+local function tighten(t: Truck, rules: Rules, now: number)
+	if #t.members >= t.size and t.departAt then
+		t.departAt = math.min(t.departAt, now + rules.fullWaitSeconds)
+	end
+end
+
+-- Returns ok, and a reason when not.
+function Queue.join(t: Truck, rules: Rules, userId: number, now: number): (boolean, string?)
+	if t.launching then
+		return false, "This truck is already leaving."
+	end
+	if Queue.has(t, userId) then
+		return true, nil
+	end
+	if #t.members >= t.size then
+		return false, "This truck is full."
+	end
+	table.insert(t.members, userId)
+	if #t.members == 1 then
+		t.size = rules.maxSize
+		t.departAt = now + rules.waitSeconds
+	end
+	tighten(t, rules, now)
+	return true, nil
+end
+
+local function reset(t: Truck, rules: Rules)
+	table.clear(t.members)
+	t.size = rules.maxSize
+	t.departAt = nil
+	t.launching = false
+end
+
+function Queue.leave(t: Truck, rules: Rules, userId: number)
+	local i = table.find(t.members, userId)
+	if not i then
+		return
+	end
+	table.remove(t.members, i)
+	if #t.members == 0 then
+		reset(t, rules)
+	end
+end
+
+-- The driver changes the number of seats. Can't drop below who's aboard.
+function Queue.setSize(t: Truck, rules: Rules, userId: number, size: number, now: number): (boolean, string?)
+	if Queue.driver(t) ~= userId then
+		return false, "Only the driver picks the seats."
+	end
+	if typeof(size) ~= "number" or size ~= math.floor(size) or size < 1 or size > rules.maxSize then
+		return false, "Pick 1 to " .. rules.maxSize .. " seats."
+	end
+	if size < #t.members then
+		return false, "There are already " .. #t.members .. " aboard."
+	end
+	t.size = size
+	tighten(t, rules, now)
+	return true, nil
+end
+
+-- The driver doesn't want to wait.
+function Queue.go(t: Truck, rules: Rules, userId: number, now: number): boolean
+	if Queue.driver(t) ~= userId or t.launching or not t.departAt then
+		return false
+	end
+	t.departAt = math.min(t.departAt, now + rules.goSeconds)
+	return true
+end
+
+-- True once: when the truck should leave now. Marks it launching.
+function Queue.tick(t: Truck, now: number): boolean
+	if t.launching or not t.departAt or #t.members == 0 then
+		return false
+	end
+	if now >= t.departAt then
+		t.launching = true
+		return true
+	end
+	return false
+end
+
+-- After a launch (or a failed one): empty the truck for the next group.
+function Queue.clear(t: Truck, rules: Rules)
+	reset(t, rules)
+end
+
+-- Seconds until it leaves, rounded up, or nil.
+function Queue.secondsLeft(t: Truck, now: number): number?
+	if not t.departAt then
+		return nil
+	end
+	return math.max(0, math.ceil(t.departAt - now))
+end
+
+return Queue
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="26">
+        <Properties>
           <string name="Name">Receipts</string>
           <string name="Source"><![CDATA[--!strict
 -- Receipts: grants a Robux purchase into a profile exactly once.
@@ -2748,7 +2902,7 @@ return Receipts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Recipes</string>
           <string name="Source"><![CDATA[--!strict
@@ -2783,7 +2937,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--!strict
@@ -2830,14 +2984,34 @@ local NAMES = {
 	-- Stage 7
 	"ShopAction", -- client -> server: ("buy", shopItemId)
 	"ShopSync", -- server -> client: {items = {id, onSale, price?, owned, total}, canBuy}
+	-- Lobby
+	"LobbyAction", -- client -> server (lobby): ("seats", n) | ("go") | ("leave")
+	"LobbySync", -- server -> clients (lobby): {trucks = {id, members, size, seconds?, launching}}
+	"LobbyDepart", -- server -> client (lobby): (truckId) your truck is leaving now
+	"ReturnToLobby", -- client -> server (forest): ()
 }
+
+-- Each place creates only its own remotes, so nothing a client can fire goes
+-- unheard (unheard events queue up on the server).
+local LOBBY = { "Notify", "LobbyAction", "LobbySync", "LobbyDepart" }
+local LOBBY_ONLY = { LobbyAction = true, LobbySync = true, LobbyDepart = true }
 
 local Remotes = {}
 
 local folder: Folder? = nil
 
-function Remotes.init()
+-- `place` is "lobby" in the lobby place; the forest calls it with nothing.
+function Remotes.init(place: string?)
 	assert(RunService:IsServer(), "Remotes.init is server-only")
+	local list = LOBBY
+	if place ~= "lobby" then
+		list = {}
+		for _, name in NAMES do
+			if not LOBBY_ONLY[name] then
+				table.insert(list, name)
+			end
+		end
+	end
 	local f = ReplicatedStorage:FindFirstChild("Remotes") :: Folder?
 	if not f then
 		local created = Instance.new("Folder")
@@ -2845,7 +3019,7 @@ function Remotes.init()
 		created.Parent = ReplicatedStorage
 		f = created
 	end
-	for _, name in NAMES do
+	for _, name in list do
 		if not (f :: Folder):FindFirstChild(name) then
 			local remote = Instance.new("RemoteEvent")
 			remote.Name = name
@@ -2866,7 +3040,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">SaveData</string>
           <string name="Source"><![CDATA[--!strict
@@ -2881,6 +3055,12 @@ return Remotes
 local SaveData = {}
 
 SaveData.Version = 1
+-- Where profiles live. The forest's DataService reads and writes them; the
+-- lobby only reads them (to show your level), so both use these.
+SaveData.StoreName = "PlayerProfiles_v1"
+function SaveData.keyFor(userId: number): string
+	return "player_" .. userId
+end
 SaveData.MaxStats = 200 -- distinct stat keys kept
 SaveData.MaxStatValue = 1e12
 
@@ -2895,6 +3075,7 @@ export type Settings = {
 	shake: boolean, -- camera shake
 	reduceFlashing: boolean, -- softer lightning and damage flashes
 	reducedEffects: boolean, -- fewer particles
+	jumpscares: boolean, -- a monster's face fills the screen when it hits you
 	uiScale: number, -- 0.8..1.25
 }
 
@@ -2934,6 +3115,7 @@ function SaveData.defaultSettings(): Settings
 		shake = true,
 		reduceFlashing = false,
 		reducedEffects = false,
+		jumpscares = true,
 		uiScale = 1,
 	}
 end
@@ -2964,6 +3146,9 @@ function SaveData.sanitizeSettings(raw: any): Settings
 	end
 	if typeof(raw.reducedEffects) == "boolean" then
 		s.reducedEffects = raw.reducedEffects
+	end
+	if typeof(raw.jumpscares) == "boolean" then
+		s.jumpscares = raw.jumpscares
 	end
 	if typeof(raw.uiScale) == "number" and raw.uiScale == raw.uiScale then
 		s.uiScale = math.clamp(math.floor(raw.uiScale * 20 + 0.5) / 20, 0.8, 1.25)
@@ -3113,7 +3298,7 @@ return SaveData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Scaling</string>
           <string name="Source"><![CDATA[--!strict
@@ -3178,7 +3363,7 @@ return Scaling
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">SessionLock</string>
           <string name="Source"><![CDATA[--!strict
@@ -3228,7 +3413,7 @@ return SessionLock
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[--!strict
@@ -3383,7 +3568,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!strict
@@ -3428,7 +3613,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">SoundCues</string>
           <string name="Source"><![CDATA[--!strict
@@ -3577,7 +3762,7 @@ return SoundCues
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Strikes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3633,7 +3818,7 @@ return Strikes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">TimeUtil</string>
           <string name="Source"><![CDATA[--!strict
@@ -3691,7 +3876,7 @@ return TimeUtil
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Trade</string>
           <string name="Source"><![CDATA[--!strict
@@ -3848,15 +4033,15 @@ return Trade
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="37">
+  <Item class="ServerScriptService" referent="38">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="38">
+    <Item class="Folder" referent="39">
       <Properties>
         <string name="Name">Server</string>
       </Properties>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">Damage</string>
           <string name="Source"><![CDATA[--!strict
@@ -3898,7 +4083,7 @@ return Damage
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Fx</string>
           <string name="Source"><![CDATA[--!strict
@@ -3947,7 +4132,7 @@ return Fx
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[--!strict
@@ -4018,7 +4203,7 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="42">
+      <Item class="Script" referent="43">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -4053,6 +4238,7 @@ local DataService = require(Services.DataService)
 local ProgressionService = require(Services.ProgressionService)
 local MonetizationService = require(Services.MonetizationService)
 local AntiCheatService = require(Services.AntiCheatService)
+local LobbyLink = require(Services.LobbyLink)
 
 -- Prefer the current API; fall back to the older name on engines without it.
 local function loadCharacter(player: Player)
@@ -4080,6 +4266,7 @@ DataService.init()
 ProgressionService.init()
 MonetizationService.init()
 AntiCheatService.init()
+LobbyLink.init()
 EventDirector.init(mapInfo)
 
 SurvivalService.start()
@@ -4094,6 +4281,7 @@ TradeService.start()
 ProgressionService.start() -- before DataService, so it hears every Loaded
 MonetizationService.start() -- same
 AntiCheatService.start()
+LobbyLink.start()
 DataService.start()
 EventDirector.start()
 DayNightService.start()
@@ -4138,7 +4326,7 @@ print("[99 Nights] Server ready")
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Perf</string>
           <string name="Source"><![CDATA[--!strict
@@ -4218,7 +4406,91 @@ return Perf
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="45">
+        <Properties>
+          <string name="Name">PlaceLinks</string>
+          <string name="Source"><![CDATA[--!strict
+-- PlaceLinks: finds the other place of this experience (the lobby finds the
+-- forest, the forest finds the lobby). Used by both places' servers.
+--
+-- Config.Lobby.GamePlaceId / LobbyPlaceId win when set. Otherwise, if the
+-- experience has exactly two places, the other one is the answer. Returns
+-- nil in Studio (teleports don't work there) or when it can't tell.
+
+local AssetService = game:GetService("AssetService")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Config)
+
+local PlaceLinks = {}
+
+local found: number? = nil
+local lastTry = -math.huge
+
+local function lookUp(): number?
+	local ids: { number } = {}
+	local ok, err = pcall(function()
+		local pages = AssetService:GetGamePlacesAsync() :: any -- StandardPages
+		while true do
+			for _, place in pages:GetCurrentPage() do
+				local id = (place :: any).PlaceId
+				if typeof(id) == "number" and id ~= game.PlaceId then
+					table.insert(ids, id)
+				end
+			end
+			if pages.IsFinished then
+				break
+			end
+			pages:AdvanceToNextPageAsync()
+		end
+	end)
+	if not ok then
+		warn("[PlaceLinks] couldn't list this experience's places: " .. tostring(err))
+		return nil
+	end
+	if #ids == 1 then
+		return ids[1]
+	end
+	if #ids > 1 then
+		warn(string.format("[PlaceLinks] this experience has %d other places; set Config.Lobby.GamePlaceId and LobbyPlaceId", #ids))
+	end
+	return nil -- 0 others: a single-place experience, no lobby
+end
+
+-- `configured` is Config.Lobby.GamePlaceId or Config.Lobby.LobbyPlaceId.
+function PlaceLinks.other(configured: number): number?
+	if RunService:IsStudio() or game.PlaceId == 0 then
+		return nil
+	end
+	if configured ~= 0 then
+		return configured
+	end
+	if found then
+		return found
+	end
+	-- Don't hammer the web API when it's down: try at most every 30 s.
+	if os.clock() - lastTry < 30 then
+		return nil
+	end
+	lastTry = os.clock()
+	found = lookUp()
+	return found
+end
+
+function PlaceLinks.gamePlace(): number?
+	return PlaceLinks.other(Config.Lobby.GamePlaceId)
+end
+
+function PlaceLinks.lobbyPlace(): number?
+	return PlaceLinks.other(Config.Lobby.LobbyPlaceId)
+end
+
+return PlaceLinks
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">RateLimiter</string>
           <string name="Source"><![CDATA[--!strict
@@ -4258,7 +4530,7 @@ return RateLimiter
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Security</string>
           <string name="Source"><![CDATA[--!strict
@@ -4326,11 +4598,11 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="46">
+      <Item class="Folder" referent="48">
         <Properties>
           <string name="Name">Services</string>
         </Properties>
-        <Item class="ModuleScript" referent="47">
+        <Item class="ModuleScript" referent="49">
           <Properties>
             <string name="Name">AntiCheatService</string>
             <string name="Source"><![CDATA[--!strict
@@ -4473,7 +4745,7 @@ return AntiCheatService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="48">
+        <Item class="ModuleScript" referent="50">
           <Properties>
             <string name="Name">BuildService</string>
             <string name="Source"><![CDATA[--!strict
@@ -4896,7 +5168,7 @@ return BuildService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="49">
+        <Item class="ModuleScript" referent="51">
           <Properties>
             <string name="Name">DataService</string>
             <string name="Source"><![CDATA[--!strict
@@ -4934,7 +5206,7 @@ local SaveData = require(Shared.SaveData)
 local SessionLock = require(Shared.SessionLock)
 local Signal = require(Shared.Signal)
 
-local STORE_NAME = "PlayerProfiles_v1"
+local STORE_NAME = SaveData.StoreName
 local LOCK_TIMEOUT = 1800
 local AUTOSAVE_SECONDS = 120
 local LOAD_ATTEMPTS = 7
@@ -5045,7 +5317,7 @@ local function waitForBudget()
 end
 
 local function keyFor(userId: number): string
-	return "player_" .. userId
+	return SaveData.keyFor(userId)
 end
 
 ------------------------------------------------------------------------------
@@ -5244,7 +5516,7 @@ return DataService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="50">
+        <Item class="ModuleScript" referent="52">
           <Properties>
             <string name="Name">DayNightService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5342,7 +5614,7 @@ return DayNightService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="51">
+        <Item class="ModuleScript" referent="53">
           <Properties>
             <string name="Name">DownedService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5627,7 +5899,7 @@ return DownedService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="52">
+        <Item class="ModuleScript" referent="54">
           <Properties>
             <string name="Name">EventDirector</string>
             <string name="Source"><![CDATA[--!strict
@@ -5696,6 +5968,17 @@ local function setCampPower(on: boolean)
 			if bulb and bulb:IsA("BasePart") and bulb.Name == "LampBulb" then
 				bulb.Material = if on then Enum.Material.Neon else Enum.Material.Glass
 				bulb.Color = if on then Color3.fromRGB(255, 214, 150) else Color3.fromRGB(60, 56, 50)
+			end
+		end
+	end
+	-- The camp's string lights and lantern (MapBuilder tags them CampBulb).
+	for _, bulb in CollectionService:GetTagged("CampBulb") do
+		if bulb:IsA("BasePart") then
+			bulb.Material = if on then Enum.Material.Neon else Enum.Material.Glass
+			bulb.Color = if on then Color3.fromRGB(255, 196, 120) else Color3.fromRGB(60, 56, 50)
+			local light = bulb:FindFirstChildOfClass("PointLight")
+			if light then
+				light.Enabled = on
 			end
 		end
 	end
@@ -6056,7 +6339,7 @@ return EventDirector
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="53">
+        <Item class="ModuleScript" referent="55">
           <Properties>
             <string name="Name">GatherService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6396,7 +6679,7 @@ return GatherService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="54">
+        <Item class="ModuleScript" referent="56">
           <Properties>
             <string name="Name">InventoryService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6849,7 +7132,79 @@ return InventoryService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="55">
+        <Item class="ModuleScript" referent="57">
+          <Properties>
+            <string name="Name">LobbyLink</string>
+            <string name="Source"><![CDATA[--!strict
+-- LobbyLink: the forest's road back to the lobby. Sets the Workspace
+-- attribute LobbyAvailable (the Settings window shows "Return to lobby" only
+-- when it's true) and teleports a player who asks. Your progress is saved by
+-- DataService as you leave, like any other way of leaving.
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Remotes = require(Shared.Remotes)
+
+local Guard = require(script.Parent.Parent.Guard)
+local PlaceLinks = require(script.Parent.Parent.PlaceLinks)
+
+local LobbyLink = {}
+
+local leaving: { [Player]: boolean } = {}
+local notify: RemoteEvent
+
+local function say(player: Player, text: string, kind: string)
+	notify:FireClient(player, { text = text, kind = kind })
+end
+
+function LobbyLink.init()
+	notify = Remotes.get("Notify")
+	Workspace:SetAttribute("LobbyAvailable", false)
+	task.spawn(function()
+		Workspace:SetAttribute("LobbyAvailable", PlaceLinks.lobbyPlace() ~= nil)
+	end)
+end
+
+function LobbyLink.start()
+	Guard.connect("ReturnToLobby", 1, function(player: Player)
+		if leaving[player] then
+			return
+		end
+		local placeId = PlaceLinks.lobbyPlace()
+		if not placeId then
+			say(player, "There's no lobby to go back to here (it only works in the published game).", "warning")
+			return
+		end
+		leaving[player] = true
+		say(player, "Heading back to the lobby...", "info")
+		local ok, err = pcall(function()
+			TeleportService:TeleportAsync(placeId, { player })
+		end)
+		if not ok then
+			leaving[player] = nil
+			warn("[LobbyLink] teleport failed for " .. player.Name .. ": " .. tostring(err))
+			say(player, "Couldn't reach the lobby. Try again in a moment.", "danger")
+		end
+	end)
+	TeleportService.TeleportInitFailed:Connect(function(player: Player)
+		if leaving[player] then
+			leaving[player] = nil
+			say(player, "Couldn't reach the lobby. Try again in a moment.", "danger")
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		leaving[player] = nil
+	end)
+end
+
+return LobbyLink
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="58">
           <Properties>
             <string name="Name">MapBuilder</string>
             <string name="Source"><![CDATA[--!strict
@@ -7462,6 +7817,244 @@ local function tent(cf: CFrame, color: Color3, parent: Instance)
 	end
 end
 
+-- A cylinder whose axis runs along the CFrame's X axis (Roblox cylinders do).
+local function cyl(len: number, diameter: number, cf: CFrame, color: Color3, material: Enum.Material, parent: Instance, collide: boolean?): BasePart
+	return part({
+		name = "Wood",
+		shape = Enum.PartType.Cylinder,
+		size = Vector3.new(len, diameter, diameter),
+		cframe = cf,
+		color = color,
+		material = material,
+		collide = collide,
+	}, parent)
+end
+
+-- A stick from a to b (thin block), for tripods, axes, poles and ropes.
+local function stick(a: Vector3, b: Vector3, thickness: number, color: Color3, material: Enum.Material, parent: Instance, collide: boolean?): BasePart
+	return part({
+		name = "Stick",
+		size = Vector3.new(thickness, thickness, (b - a).Magnitude),
+		-- lookAt needs an up vector that isn't parallel to the stick.
+		cframe = CFrame.lookAt((a + b) / 2, b, if math.abs((b - a).Unit.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis),
+		color = color,
+		material = material,
+		collide = collide,
+	}, parent)
+end
+
+-- Words painted or scratched on a part's face.
+local function scrawl(p: BasePart, face: Enum.NormalId, text: string, color: Color3, font: Enum.Font): SurfaceGui
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 1
+	gui.Parent = p
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextScaled = true
+	label.TextWrapped = true
+	label.Font = font
+	label.TextColor3 = color
+	label.Parent = gui
+	return gui
+end
+
+-- A string of warm bulbs sagging between two points. Bulbs are tagged
+-- CampBulb so the Power Outage turns them off with the lamps.
+local function stringLights(a: Vector3, b: Vector3, parent: Instance)
+	local n = math.max(2, math.floor((b - a).Magnitude / 2.6))
+	local sag = (b - a).Magnitude * 0.06
+	local prev = a
+	for i = 1, n do
+		local t = i / n
+		local p = a:Lerp(b, t) - Vector3.new(0, math.sin(t * math.pi) * sag, 0)
+		stick(prev, p, 0.08, Color3.fromRGB(20, 20, 20), Enum.Material.SmoothPlastic, parent, false)
+		if i < n then
+			local bulb = part({
+				name = "StringBulb",
+				shape = Enum.PartType.Ball,
+				size = Vector3.new(0.35, 0.35, 0.35),
+				cframe = CFrame.new(p - Vector3.new(0, 0.25, 0)),
+				color = Color3.fromRGB(255, 196, 120),
+				material = Enum.Material.Neon,
+				collide = false,
+				shadow = false,
+			}, parent)
+			CollectionService:AddTag(bulb, "CampBulb")
+			if i % 4 == 2 then
+				local light = Instance.new("PointLight")
+				light.Color = Color3.fromRGB(255, 180, 110)
+				light.Range = 10
+				light.Brightness = 0.7
+				light.Shadows = false
+				light.Parent = bulb
+			end
+		end
+		prev = p
+	end
+end
+
+-- Everything that makes the camp look lived in (and a little desperate).
+-- Small props don't collide, so they never trap a player or block building.
+local function buildCampDetails(camp: Instance, c: Vector3)
+	local props = folder("Props", camp)
+	local darkWood = Color3.fromRGB(58, 42, 30)
+	local metal = Color3.fromRGB(46, 46, 50)
+
+	-- A pot hanging from a tripod over the fire.
+	local apex = c + Vector3.new(0, 6.2, 0)
+	for i = 0, 2 do
+		local a = i / 3 * math.pi * 2 + 0.3
+		stick(c + Vector3.new(math.cos(a) * 4.2, 0, math.sin(a) * 4.2), apex + Vector3.new(0, 0.4, 0), 0.32, darkWood, Enum.Material.Wood, props, false)
+	end
+	stick(apex, apex - Vector3.new(0, 1.6, 0), 0.08, metal, Enum.Material.Metal, props, false)
+	cyl(1.2, 1.6, CFrame.new(apex - Vector3.new(0, 2.3, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(30, 30, 32), Enum.Material.Metal, props, false)
+
+	-- Firewood stacked by a chopping block, with the axe still in it.
+	local pile = groundAt(c + Vector3.new(-13, 0, 2))
+	for layer = 0, 2 do
+		for i = 0, 3 - layer do
+			local x = (i - (3 - layer) / 2) * 0.95
+			cyl(4.4, 0.9, CFrame.new(pile + Vector3.new(x, 0.45 + layer * 0.8, 0)) * CFrame.Angles(0, math.rad(90 + (i * 7) % 11), 0), Color3.fromRGB(96 - layer * 8, 70, 48), Enum.Material.Wood, props, layer == 0)
+		end
+	end
+	local block = groundAt(c + Vector3.new(-13.5, 0, 7))
+	cyl(1.6, 2.4, CFrame.new(block + Vector3.new(0, 0.8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(92, 70, 50), Enum.Material.Wood, props, true)
+	local bite = block + Vector3.new(0.2, 1.65, 0)
+	stick(bite + Vector3.new(0, 0.1, 0), bite + Vector3.new(1.6, 2.4, 0.4), 0.22, Color3.fromRGB(120, 92, 60), Enum.Material.Wood, props, false)
+	part({ name = "AxeHead", size = Vector3.new(0.14, 0.55, 0.9), cframe = CFrame.new(bite + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0.25, 0.6), color = Color3.fromRGB(120, 120, 126), material = Enum.Material.Metal, collide = false }, props)
+	for i = 1, 7 do
+		local a = i * 2.1
+		part({ name = "Chip", size = Vector3.new(0.5, 0.08, 0.25), cframe = CFrame.new(groundAt(block + Vector3.new(math.cos(a) * (1.5 + i % 3 * 0.4), 0, math.sin(a) * 1.8)) + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, a, 0), color = Color3.fromRGB(150, 118, 80), material = Enum.Material.Wood, collide = false, shadow = false }, props)
+	end
+
+	-- A lean-to tarp shelter with supplies under it, open toward the fire.
+	local shelter = CFrame.new(groundAt(c + Vector3.new(15, 0, 2))) * CFrame.Angles(0, math.pi / 2, 0)
+	local function at(x: number, y: number, z: number): Vector3
+		return (shelter * CFrame.new(x, y, z)).Position
+	end
+	for _, x in { -4.2, 4.2 } do
+		stick(at(x, 0, 0), at(x, 6.2, 0), 0.4, darkWood, Enum.Material.Wood, props, true)
+		stick(at(x, 6, 0), at(x * 1.25, 0, -2.6), 0.06, Color3.fromRGB(170, 160, 130), Enum.Material.Fabric, props, false) -- guy rope
+	end
+	stick(at(-4.6, 6, 0), at(4.6, 6, 0), 0.32, darkWood, Enum.Material.Wood, props, false)
+	part({ name = "Tarp", size = Vector3.new(9.4, 0.12, 8.4), cframe = shelter * CFrame.new(0, 3.15, 3) * CFrame.Angles(0.76, 0, 0), color = Color3.fromRGB(46, 70, 92), material = Enum.Material.Fabric }, props)
+	part({ name = "SupplyCrate", size = Vector3.new(2.4, 1.8, 2), cframe = shelter * CFrame.new(-2.6, 0.9, 3.4) * CFrame.Angles(0, 0.2, 0), color = Color3.fromRGB(104, 80, 54), material = Enum.Material.WoodPlanks }, props)
+	part({ name = "SupplyCrate", size = Vector3.new(2, 1.4, 1.8), cframe = shelter * CFrame.new(-2.4, 2.5, 3.5) * CFrame.Angles(0, -0.15, 0), color = Color3.fromRGB(96, 74, 50), material = Enum.Material.WoodPlanks, collide = false }, props)
+	part({ name = "Cooler", size = Vector3.new(2.2, 1.4, 1.3), cframe = shelter * CFrame.new(0.4, 0.7, 3.8), color = Color3.fromRGB(200, 204, 210), material = Enum.Material.SmoothPlastic, collide = false }, props)
+	part({ name = "CoolerLid", size = Vector3.new(2.3, 0.25, 1.4), cframe = shelter * CFrame.new(0.4, 1.5, 3.8), color = Color3.fromRGB(40, 90, 150), material = Enum.Material.SmoothPlastic, collide = false }, props)
+	part({ name = "GasCan", size = Vector3.new(0.9, 1.4, 1.6), cframe = shelter * CFrame.new(2.8, 0.7, 2.6) * CFrame.Angles(0, 0.4, 0), color = Color3.fromRGB(150, 32, 28), material = Enum.Material.Metal, collide = false }, props)
+	cyl(3.6, 1.1, shelter * CFrame.new(2.2, 0.45, 4.8), Color3.fromRGB(62, 84, 52), Enum.Material.Fabric, props, false) -- rolled sleeping bag
+	local lantern = part({ name = "Lantern", size = Vector3.new(0.5, 0.7, 0.5), cframe = shelter * CFrame.new(-2.6, 2.15, 3.0), color = Color3.fromRGB(255, 190, 110), material = Enum.Material.Neon, collide = false, shadow = false }, props)
+	CollectionService:AddTag(lantern, "CampBulb")
+
+	-- Strings of bulbs between the lamp posts.
+	local function lampTop(offset: Vector3): Vector3
+		return groundAt(c + offset) + Vector3.new(0, 8.6, 0)
+	end
+	stringLights(lampTop(Vector3.new(20, 0, 12)), lampTop(Vector3.new(-20, 0, 12)), props)
+	stringLights(lampTop(Vector3.new(20, 0, -20)), lampTop(Vector3.new(-22, 0, -20)), props)
+	stringLights(lampTop(Vector3.new(-20, 0, 12)), lampTop(Vector3.new(-22, 0, -20)), props)
+
+	-- The tally board: someone counted the nights here before you. They
+	-- stopped at 64.
+	local boardPos = groundAt(c + Vector3.new(0, 0, -17))
+	for _, x in { -3.2, 3.2 } do
+		stick(boardPos + Vector3.new(x, 0, 0), boardPos + Vector3.new(x, 5.6, 0), 0.4, darkWood, Enum.Material.Wood, props, true)
+	end
+	local board = part({ name = "TallyBoard", size = Vector3.new(7.4, 3.6, 0.3), cframe = CFrame.new(boardPos + Vector3.new(0, 3.6, 0)) * CFrame.Angles(0, math.pi, 0), color = Color3.fromRGB(110, 86, 60), material = Enum.Material.WoodPlanks }, props)
+	local tally = Instance.new("SurfaceGui")
+	tally.Name = "Tally"
+	tally.Face = Enum.NormalId.Front
+	tally.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	tally.PixelsPerStud = 40
+	tally.LightInfluence = 1
+	tally.Parent = board
+	local ink = Color3.fromRGB(30, 22, 16)
+	for i = 0, 63 do
+		local group, k = i // 5, i % 5
+		local gx = 12 + (group % 7) * 40
+		local gy = 12 + (group // 7) * 34
+		local mark = Instance.new("Frame")
+		mark.BorderSizePixel = 0
+		mark.BackgroundColor3 = ink
+		if k < 4 then
+			mark.Position = UDim2.fromOffset(gx + k * 7, gy)
+			mark.Size = UDim2.fromOffset(3, 24)
+		else
+			mark.AnchorPoint = Vector2.new(0.5, 0.5)
+			mark.Position = UDim2.fromOffset(gx + 11, gy + 12)
+			mark.Size = UDim2.fromOffset(34, 3)
+			mark.Rotation = -55
+		end
+		mark.Parent = tally
+	end
+	local warn = Instance.new("TextLabel")
+	warn.Position = UDim2.fromOffset(8, 104)
+	warn.Size = UDim2.new(1, -16, 0, 34)
+	warn.BackgroundTransparency = 1
+	warn.Text = "IT KNOWS OUR VOICES"
+	warn.TextScaled = true
+	warn.Font = Enum.Font.Antique
+	warn.TextColor3 = Color3.fromRGB(110, 20, 16)
+	warn.Parent = tally
+	part({ name = "Photo", size = Vector3.new(0.9, 1.1, 0.05), cframe = board.CFrame * CFrame.new(-3.0, 1.1, -0.18) * CFrame.Angles(0, 0, 0.15), color = Color3.fromRGB(196, 188, 170), material = Enum.Material.SmoothPlastic, collide = false }, props)
+
+	-- A signpost someone made from scraps.
+	local post = groundAt(c + Vector3.new(-21, 0, -3))
+	stick(post, post + Vector3.new(0, 7, 0), 0.45, darkWood, Enum.Material.Wood, props, true)
+	local targets: { { pos: Vector3, text: string } } = {
+		{ pos = VILLAGE, text = "VILLAGE" },
+		{ pos = LAKE, text = "LAKE" },
+		{ pos = Vector3.new(-82, 0, 28), text = "THE CAR" },
+	}
+	for i, target in targets do
+		local dir = flat(target.pos - c).Unit
+		-- Turn the board so its long side (+X) points at the place.
+		local yaw = math.atan2(-dir.Z, dir.X)
+		local sign = part({
+			name = "Sign",
+			size = Vector3.new(3.4, 0.7, 0.18),
+			cframe = CFrame.new(post + Vector3.new(0, 6.6 - i * 0.95, 0)) * CFrame.Angles(0, yaw, 0) * CFrame.new(1.6, 0, 0),
+			color = Color3.fromRGB(126 - i * 8, 98, 70),
+			material = Enum.Material.WoodPlanks,
+			collide = false,
+		}, props)
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+			scrawl(sign, face, target.text, Color3.fromRGB(240, 232, 210), Enum.Font.Antique)
+		end
+	end
+
+	-- Bedrolls where you wake up (on the spawn pad: flat, no collisions).
+	for i, x in { -4.5, 0, 4.5 } do
+		local roll = CFrame.new(groundAt(c + Vector3.new(x, 0, 18 + (i % 2) * 1.2)) + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, (i - 2) * 0.12, 0)
+		local colors = { Color3.fromRGB(58, 78, 56), Color3.fromRGB(110, 46, 38), Color3.fromRGB(52, 62, 92) }
+		part({ name = "Bedroll", size = Vector3.new(2.6, 0.3, 6), cframe = roll, color = colors[i], material = Enum.Material.Fabric, collide = false, shadow = false }, props)
+		part({ name = "Pillow", size = Vector3.new(1.8, 0.45, 1.1), cframe = roll * CFrame.new(0, 0.3, -2.3), color = Color3.fromRGB(190, 182, 164), material = Enum.Material.Fabric, collide = false, shadow = false }, props)
+	end
+
+	-- Blankets over two seat logs, and rubbish nobody had the heart to clear.
+	for _, a in { math.pi / 4, math.pi * 5 / 4 } do
+		part({ name = "Blanket", size = Vector3.new(2.6, 0.12, 2.2), cframe = CFrame.new(c + Vector3.new(math.cos(a) * 9, 1.62, math.sin(a) * 9)) * CFrame.Angles(0, -a, 0.1), color = Color3.fromRGB(128, 52, 44), material = Enum.Material.Fabric, collide = false }, props)
+	end
+	local litter: { { at: Vector3, size: Vector3, color: Color3 } } = {
+		{ at = Vector3.new(4, 0, 5), size = Vector3.new(0.35, 0.6, 0.35), color = Color3.fromRGB(170, 40, 34) },
+		{ at = Vector3.new(-3, 0, 6.5), size = Vector3.new(0.35, 0.6, 0.35), color = Color3.fromRGB(190, 190, 196) },
+		{ at = Vector3.new(7.5, 0, -3), size = Vector3.new(0.3, 0.9, 0.3), color = Color3.fromRGB(60, 110, 70) },
+		{ at = Vector3.new(-6, 0, -9), size = Vector3.new(1.6, 1.2, 0.9), color = Color3.fromRGB(70, 80, 60) }, -- backpack
+		{ at = Vector3.new(10, 0, 9), size = Vector3.new(0.35, 0.6, 0.35), color = Color3.fromRGB(170, 40, 34) },
+	}
+	for i, l in litter do
+		local spot = groundAt(c + l.at)
+		local tipped = if i % 2 == 0 then CFrame.Angles(0, i, math.rad(90)) else CFrame.Angles(0, i, 0)
+		part({ name = "Litter", size = l.size, cframe = CFrame.new(spot + Vector3.new(0, l.size.Y / 2, 0)) * tipped, color = l.color, material = if i == 4 then Enum.Material.Fabric else Enum.Material.Metal, collide = false }, props)
+	end
+end
+
 local function buildCamp(parent: Instance): (SpawnLocation, { Light }, BasePart, BasePart)
 	-- The camp is the one place every player navigates by (its firelight is
 	-- the landmark at night), so it is a Persistent model: always loaded on
@@ -7597,6 +8190,8 @@ local function buildCamp(parent: Instance): (SpawnLocation, { Light }, BasePart,
 	radioPrompt.HoldDuration = 1
 	radioPrompt.Parent = radio
 
+	buildCampDetails(camp, c)
+
 	-- Spawn pad (invisible) in the camp clearing.
 	local spawnPad = Instance.new("SpawnLocation")
 	spawnPad.Name = "CampSpawn"
@@ -7672,6 +8267,93 @@ local function buildCrashSite(parent: Instance)
 	smoke.RiseVelocity = 3
 	smoke.Size = 5
 	smoke.Parent = headlight
+
+	-- What happened here, told by the wreckage.
+	local front = flat(cf.LookVector).Unit
+	local right = flat(cf.RightVector).Unit
+	local function on(offset: Vector3): Vector3
+		return groundAt(pos + offset)
+	end
+
+	-- Skid marks behind the car, swerving off the road.
+	for _, side in { -1.8, 1.8 } do
+		local prev: Vector3? = nil
+		for i = 0, 8 do
+			local back = 30 - i * 3
+			local sway = math.sin(i * 0.5) * 1.2
+			local p = on(-front * back + right * (side + sway)) + Vector3.new(0, 0.06, 0)
+			if prev then
+				part({
+					name = "SkidMark",
+					size = Vector3.new(0.9, 0.08, (p - prev).Magnitude + 0.2),
+					cframe = CFrame.lookAt((prev + p) / 2, p),
+					color = Color3.fromRGB(26, 24, 22),
+					material = Enum.Material.Ground,
+					collide = false,
+					shadow = false,
+				}, site)
+			end
+			prev = p
+		end
+	end
+
+	-- The tree it hit: a snapped stump, and the trunk lying across the ground.
+	local hit = on(front * 10 + right * -1)
+	cyl(3.2, 2.2, CFrame.new(hit + Vector3.new(0, 1.6, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(70, 52, 38), Enum.Material.Wood, site, true)
+	for i = 0, 4 do
+		local a = i / 5 * math.pi * 2
+		part({ name = "Splinter", size = Vector3.new(0.3, 1.2 + (i % 2) * 0.6, 0.3), cframe = CFrame.new(hit + Vector3.new(math.cos(a) * 0.8, 3.5, math.sin(a) * 0.8)) * CFrame.Angles(math.cos(a) * 0.3, 0, math.sin(a) * 0.3), color = Color3.fromRGB(176, 140, 96), material = Enum.Material.Wood, collide = false }, site)
+	end
+	local fallDir = (front + right * 0.6).Unit
+	local trunkMid = on(front * 10 + fallDir * 9) + Vector3.new(0, 1.1, 0)
+	cyl(16, 2, CFrame.lookAt(trunkMid, trunkMid + fallDir) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(66, 50, 36), Enum.Material.Wood, site, true)
+	for i = 0, 3 do
+		part({ name = "DeadNeedles", shape = Enum.PartType.Ball, size = Vector3.new(4.5, 4.5, 4.5), cframe = CFrame.new(trunkMid + fallDir * (5 + i * 1.6) + Vector3.new(0, 1.2, 0) + right * ((i % 2) - 0.5) * 2), color = Color3.fromRGB(70, 62, 40), material = Enum.Material.Grass, collide = false }, site)
+	end
+
+	-- A fire still burning in the engine under a buckled hood.
+	part({ name = "Hood", size = Vector3.new(6.6, 0.25, 4.2), cframe = cf * CFrame.new(0, 1.9, -5.4) * CFrame.Angles(math.rad(28), 0, math.rad(6)), color = paint, material = Enum.Material.Metal }, site)
+	local engine = part({ name = "EngineFire", size = Vector3.new(2, 0.5, 2), cframe = cf * CFrame.new(0, 1.4, -5.6), color = Color3.fromRGB(255, 90, 20), material = Enum.Material.Neon, collide = false, shadow = false }, site)
+	local fire = Instance.new("Fire")
+	fire.Size = 3
+	fire.Heat = 7
+	fire.Color = Color3.fromRGB(255, 120, 40)
+	fire.SecondaryColor = Color3.fromRGB(200, 40, 10)
+	fire.Parent = engine
+	local engineSmoke = Instance.new("Smoke")
+	engineSmoke.Color = Color3.fromRGB(30, 30, 30)
+	engineSmoke.Opacity = 0.25
+	engineSmoke.RiseVelocity = 6
+	engineSmoke.Size = 6
+	engineSmoke.Parent = engine
+	local glow = Instance.new("PointLight")
+	glow.Color = Color3.fromRGB(255, 120, 50)
+	glow.Range = 16
+	glow.Brightness = 1.6
+	glow.Parent = engine
+	CollectionService:AddTag(glow, "Flicker")
+
+	-- The driver's door, torn off, and glass everywhere.
+	local doorAt = on(right * 6 - front * 1) + Vector3.new(0, 0.2, 0)
+	part({ name = "Door", size = Vector3.new(0.25, 3.8, 3.4), cframe = CFrame.new(doorAt) * CFrame.Angles(0, math.atan2(front.X, front.Z), math.rad(84)), color = paint, material = Enum.Material.Metal }, site)
+	for i = 1, 10 do
+		local a = i * 2.39
+		local r = 2 + (i % 4) * 1.3
+		part({ name = "Glass", size = Vector3.new(0.4, 0.05, 0.3), cframe = CFrame.new(on(front * 7.5 + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)) + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, a, 0), color = Color3.fromRGB(170, 200, 210), material = Enum.Material.Glass, transparency = 0.3, collide = false, shadow = false }, site)
+	end
+
+	-- A suitcase burst open, clothes thrown across the grass.
+	local case = on(-right * 6 - front * 3) + Vector3.new(0, 0.3, 0)
+	part({ name = "Suitcase", size = Vector3.new(3, 0.6, 2.2), cframe = CFrame.new(case) * CFrame.Angles(0, 0.4, 0), color = Color3.fromRGB(70, 40, 32), material = Enum.Material.Leather }, site)
+	part({ name = "SuitcaseLid", size = Vector3.new(3, 0.3, 2.2), cframe = CFrame.new(case + Vector3.new(0.4, 0.9, 1.4)) * CFrame.Angles(math.rad(-70), 0.4, 0), color = Color3.fromRGB(70, 40, 32), material = Enum.Material.Leather, collide = false }, site)
+	for i = 1, 5 do
+		local spot = on(-right * (7 + i * 1.3) - front * (2 + (i % 3) * 1.5)) + Vector3.new(0, 0.06, 0)
+		local colors = { Color3.fromRGB(140, 150, 170), Color3.fromRGB(180, 60, 50), Color3.fromRGB(210, 200, 180), Color3.fromRGB(50, 60, 80), Color3.fromRGB(90, 110, 70) }
+		part({ name = "Clothes", size = Vector3.new(1.6, 0.1, 1.2), cframe = CFrame.new(spot) * CFrame.Angles(0, i * 1.3, 0), color = colors[i], material = Enum.Material.Fabric, collide = false, shadow = false }, site)
+	end
+
+	-- A dark handprint smeared down the side window.
+	part({ name = "Handprint", size = Vector3.new(0.05, 1.4, 0.9), cframe = cf * CFrame.new(3.22, 2.6, 0.6) * CFrame.Angles(0, 0, math.rad(-8)), color = Color3.fromRGB(70, 12, 10), material = Enum.Material.SmoothPlastic, collide = false, shadow = false }, site)
 end
 
 local function cabin(origin: Vector3, yaw: number, parent: Instance)
@@ -7961,7 +8643,7 @@ return MapBuilder
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">MonetizationService</string>
             <string name="Source"><![CDATA[--!strict
@@ -8234,7 +8916,7 @@ return MonetizationService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="57">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">MonsterService</string>
             <string name="Source"><![CDATA[--!strict
@@ -9335,7 +10017,7 @@ return MonsterService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="61">
           <Properties>
             <string name="Name">NoiseService</string>
             <string name="Source"><![CDATA[--!strict
@@ -9371,7 +10053,7 @@ return NoiseService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="62">
           <Properties>
             <string name="Name">PartyService</string>
             <string name="Source"><![CDATA[--!strict
@@ -9553,7 +10235,7 @@ return PartyService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">ProgressionService</string>
             <string name="Source"><![CDATA[--!strict
@@ -9979,7 +10661,7 @@ return ProgressionService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">SurvivalService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10320,7 +11002,7 @@ return SurvivalService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">SurvivorService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10712,7 +11394,7 @@ return SurvivorService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">TradeService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10971,7 +11653,7 @@ return TradeService
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!strict
@@ -11015,7 +11697,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">Tags</string>
           <string name="Source"><![CDATA[--!strict
@@ -11071,32 +11753,32 @@ return Tags
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="66">
+  <Item class="SoundService" referent="69">
     <Properties>
       <string name="Name">SoundService</string>
     </Properties>
-    <Item class="SoundGroup" referent="67">
+    <Item class="SoundGroup" referent="70">
       <Properties>
         <string name="Name">Ambience</string>
         <float name="Volume">0.8</float>
       </Properties>
     </Item>
-    <Item class="SoundGroup" referent="68">
+    <Item class="SoundGroup" referent="71">
       <Properties>
         <string name="Name">SFX</string>
         <float name="Volume">1</float>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="69">
+  <Item class="StarterPlayer" referent="72">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="70">
+    <Item class="StarterCharacterScripts" referent="73">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="71">
+      <Item class="Script" referent="74">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -11108,15 +11790,15 @@ return Tags
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="72">
+    <Item class="StarterPlayerScripts" referent="75">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="73">
+      <Item class="Folder" referent="76">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="74">
+        <Item class="ModuleScript" referent="77">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -11348,11 +12030,11 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="75">
+        <Item class="Folder" referent="78">
           <Properties>
             <string name="Name">Controllers</string>
           </Properties>
-          <Item class="ModuleScript" referent="76">
+          <Item class="ModuleScript" referent="79">
             <Properties>
               <string name="Name">AtmosphereController</string>
               <string name="Source"><![CDATA[--!strict
@@ -11665,7 +12347,7 @@ return AtmosphereController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="77">
+          <Item class="ModuleScript" referent="80">
             <Properties>
               <string name="Name">BackpackController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12113,7 +12795,7 @@ return BackpackController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="78">
+          <Item class="ModuleScript" referent="81">
             <Properties>
               <string name="Name">BuildController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12371,7 +13053,7 @@ return BuildController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="79">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">FeedbackController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12580,7 +13262,7 @@ return FeedbackController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="80">
+          <Item class="ModuleScript" referent="83">
             <Properties>
               <string name="Name">FxController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12714,7 +13396,7 @@ return FxController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="81">
+          <Item class="ModuleScript" referent="84">
             <Properties>
               <string name="Name">GatherController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12988,7 +13670,7 @@ return GatherController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="82">
+          <Item class="ModuleScript" referent="85">
             <Properties>
               <string name="Name">HUDController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13633,7 +14315,7 @@ return HUDController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="83">
+          <Item class="ModuleScript" referent="86">
             <Properties>
               <string name="Name">InputController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13709,7 +14391,7 @@ return InputController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="84">
+          <Item class="ModuleScript" referent="87">
             <Properties>
               <string name="Name">InventoryClient</string>
               <string name="Source"><![CDATA[--!strict
@@ -13786,7 +14468,7 @@ return InventoryClient
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="85">
+          <Item class="ModuleScript" referent="88">
             <Properties>
               <string name="Name">MonsterController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13800,6 +14482,14 @@ return InventoryClient
 -- something is hunting *you*. It also shows a health bar for the King, and
 -- for any monster you are fighting, and voices each monster (breathing,
 -- skittering, whispers, screams on spotting you, the King's footsteps).
+--
+-- Horror on top of that (all client-side and cosmetic):
+--   * a jumpscare when a monster hits you or a Mimic unmasks right next to
+--     you: its face fills the screen for a moment, screaming (can be turned
+--     off in Settings > Comfort)
+--   * a dark vignette that pulses with the heartbeat, and the view narrowing,
+--     while something hunts you
+--   * your flashlight flickers when something is close
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -13843,6 +14533,33 @@ local heartbeat: Audio.Loop
 local fear = 0
 local bossNear = false
 
+-- Comfort settings (SettingsController).
+local jumpscaresOn = true
+local reduceFlashing = false
+
+-- Jumpscare: a monster's face in a full-screen ViewportFrame.
+local SCARE_HOLD = 0.7
+local SCARE_FADE = 0.3
+local SCARE_COOLDOWN = 25
+local scareGui: ScreenGui
+local scareView: ViewportFrame
+local scareCam: Camera
+local scareFlash: Frame
+local scareRig: MonsterModels.Rig? = nil
+local scareStart = 0
+local nextScare = 0
+
+-- Fear vignette: four dark gradient edges.
+local vignette: { Frame } = {}
+local baseFov = 70
+
+-- Flashlight flicker.
+local flashLight: SpotLight? = nil
+local flashBase = 3.2
+local flickerUntil = 0
+local nextFlicker = 0
+local nearestHunter = math.huge
+
 local bossGui: ScreenGui
 local bossFrame: Frame
 local bossFill: Frame
@@ -13882,6 +14599,7 @@ local function applyTransparency(v: Visual, hidden: boolean)
 		return
 	end
 	v.shown = extra
+	MonsterModels.setGlows(v.rig, extra < 0.6)
 	for part, base in v.baseTransparency do
 		part.Transparency = base + (1 - base) * extra
 	end
@@ -13900,6 +14618,7 @@ local function add(root: Instance)
 		end
 	end
 	rig.model.Parent = visualFolder
+	rig.useBulk = true
 	local v: Visual = {
 		root = root,
 		rig = rig,
@@ -14032,6 +14751,207 @@ local function updateBossBar(focus: Visual?)
 	bossFrame.Visible = true
 end
 
+------------------------------------------------------------------------------
+-- Horror: jumpscare, vignette, flicker
+------------------------------------------------------------------------------
+
+function MonsterController.setComfort(jumpscares: boolean, lessFlashing: boolean)
+	jumpscaresOn = jumpscares
+	reduceFlashing = lessFlashing
+end
+
+local function buildScare()
+	scareGui = UI.make("ScreenGui", {
+		Name = "Jumpscare",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 50,
+		Enabled = false,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	scareView = UI.make("ViewportFrame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0,
+		Ambient = Color3.fromRGB(70, 52, 52),
+		LightColor = Color3.fromRGB(255, 110, 90),
+		LightDirection = Vector3.new(-0.3, 1, 0.5), -- lit from below
+		Parent = scareGui,
+	})
+	scareCam = Instance.new("Camera")
+	scareCam.FieldOfView = 70
+	scareCam.Parent = scareView
+	scareView.CurrentCamera = scareCam
+	scareFlash = UI.make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(150, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Parent = scareGui,
+	})
+end
+
+local function jumpscare(kind: string)
+	local now = os.clock()
+	if not jumpscaresOn or now < nextScare or scareRig ~= nil then
+		return
+	end
+	nextScare = now + SCARE_COOLDOWN
+	local rig = MonsterModels.build(kind, 1)
+	rig.model.Parent = scareView
+	scareRig = rig
+	scareStart = now
+	scareView.ImageTransparency = 0
+	scareView.BackgroundTransparency = 0
+	scareFlash.BackgroundTransparency = if reduceFlashing then 0.85 else 0.35
+	scareGui.Enabled = true
+	Audio.play(SHOUT[kind] or "WatcherScream", nil, 1)
+	Effects.shake(0.7, 0.45)
+end
+
+local function updateScare(dt: number, t: number)
+	local rig = scareRig
+	if not rig then
+		return
+	end
+	local e = os.clock() - scareStart
+	if e >= SCARE_HOLD + SCARE_FADE then
+		rig.model:Destroy()
+		scareRig = nil
+		scareGui.Enabled = false
+		return
+	end
+	MonsterModels.animate(rig, CFrame.identity, "Windup", 0, 1, "", dt, t, scareCam.CFrame.Position)
+	local face = MonsterModels.faceCFrame(rig)
+	local p = math.clamp(e / 0.3, 0, 1)
+	local ease = 1 - (1 - p) ^ 3
+	local dist = rig.faceSize * (2.8 - 1.9 * ease)
+	local j = rig.faceSize * 0.05 * (1 - math.clamp(e / SCARE_HOLD, 0, 1) * 0.5)
+	local jitter = Vector3.new((math.random() - 0.5) * j, (math.random() - 0.5) * j, 0)
+	scareCam.CFrame = CFrame.lookAt(face.Position + face.LookVector * dist + jitter, face.Position)
+	scareFlash.BackgroundTransparency = math.min(1, scareFlash.BackgroundTransparency + dt * 3)
+	if e > SCARE_HOLD then
+		local f = (e - SCARE_HOLD) / SCARE_FADE
+		scareView.ImageTransparency = f
+		scareView.BackgroundTransparency = f
+	end
+end
+
+local function buildVignette()
+	local gui = UI.make("ScreenGui", {
+		Name = "FearVignette",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 2,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	-- The gradient's rotation puts its dark end against the screen edge.
+	local edges: { { pos: UDim2, size: UDim2, rotation: number } } = {
+		{ pos = UDim2.fromScale(0, 0), size = UDim2.fromScale(1, 0.4), rotation = 90 },
+		{ pos = UDim2.fromScale(0, 0.6), size = UDim2.fromScale(1, 0.4), rotation = -90 },
+		{ pos = UDim2.fromScale(0, 0), size = UDim2.fromScale(0.35, 1), rotation = 0 },
+		{ pos = UDim2.fromScale(0.65, 0), size = UDim2.fromScale(0.35, 1), rotation = 180 },
+	}
+	for _, e in edges do
+		local f = UI.make("Frame", {
+			Position = e.pos,
+			Size = e.size,
+			BackgroundColor3 = Color3.fromRGB(10, 0, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Parent = gui,
+		})
+		local g = Instance.new("UIGradient")
+		g.Rotation = e.rotation
+		g.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.55, 0.75),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		g.Parent = f
+		table.insert(vignette, f)
+	end
+end
+
+-- The local player's flashlight (SurvivalService puts it on the head).
+local function findFlashlight(): SpotLight?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local attachment = head and head:FindFirstChild("FlashlightAttachment")
+	local light = attachment and attachment:FindFirstChild("Flashlight")
+	return if light and light:IsA("SpotLight") then light else nil
+end
+
+local function updateHorror(t: number)
+	local now = os.clock()
+	-- Vignette pulses with the heartbeat (which speeds up with fear).
+	local beat = math.max(0, math.sin(t * math.pi * 2 * (1.1 + fear * 0.9))) ^ 6
+	local strength = math.clamp(fear * (0.62 + beat * 0.25), 0, 0.9)
+	for _, f in vignette do
+		f.BackgroundTransparency = 1 - strength
+	end
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera.FieldOfView = baseFov - fear * 7
+	end
+
+	-- Flashlight flicker when something is close or hunting you.
+	if not flashLight or not flashLight.Parent then
+		flashLight = findFlashlight()
+		if flashLight then
+			flashBase = flashLight.Brightness
+		end
+	end
+	local light = flashLight
+	if not light then
+		return
+	end
+	local danger = math.max(fear, math.clamp(1 - nearestHunter / 30, 0, 1))
+	if danger > 0.35 and light.Enabled then
+		if now >= nextFlicker then
+			flickerUntil = now + 0.04 + math.random() * 0.1
+			nextFlicker = now + (0.08 + math.random() * 0.7) * (1.3 - danger)
+		end
+		light.Brightness = if now < flickerUntil then flashBase * (0.05 + math.random() * 0.35) else flashBase
+	elseif light.Brightness ~= flashBase then
+		light.Brightness = flashBase
+	end
+end
+
+local function watchCharacter(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not humanoid then
+		return
+	end
+	flashLight = nil
+	local last = humanoid.Health
+	humanoid.HealthChanged:Connect(function(health: number)
+		local lost = last - health
+		last = health
+		if lost < 2 then
+			return
+		end
+		-- Hit by a monster? Find the one right next to me.
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not root then
+			return
+		end
+		local best: Visual? = nil
+		local bestDist = math.huge
+		for monsterRoot, v in visuals do
+			local reach = (if v.rig.kind == "King" then 32 else 14) * v.rig.scale
+			local d = (monsterRoot.Position - root.Position).Magnitude
+			local state = v.state
+			if d < reach and d < bestDist and v.fade < 0.5 and state ~= "Dying" and state ~= "Leaving" and monsterRoot:GetAttribute("Revealed") ~= false then
+				best, bestDist = v, d
+			end
+		end
+		if best then
+			jumpscare(best.rig.kind)
+		end
+	end)
+end
+
 local function step(dt: number)
 	local camera = Workspace.CurrentCamera
 	local character = player.Character
@@ -14043,6 +14963,7 @@ local function step(dt: number)
 	local hunted = 0
 	local focus: Visual? = nil
 	local focusDist = math.huge
+	local closest = math.huge
 
 	for root, v in visuals do
 		if not root.Parent then
@@ -14094,6 +15015,9 @@ local function step(dt: number)
 			Audio.play("MimicReveal", root)
 			Effects.burst("smoke", root.Position, nil, 0.6)
 			v.nextShout = now + SHOUT_COOLDOWN
+			if distance < 20 then
+				jumpscare("Mimic")
+			end
 		end
 		v.revealed = not hidden
 		local quiet = state == "Dying" or state == "Leaving"
@@ -14132,13 +15056,17 @@ local function step(dt: number)
 		v.animAccum += dt
 		local interval = if distance < LOD_NEAR then 0 else 1 / 30
 		if distance < ANIMATE_DISTANCE and not hidden and v.animAccum >= interval then
-			MonsterModels.animate(v.rig, v.cf, state, attrNumber(root, "Speed", 0), windupProgress(root, kind), attrString(root, "AttackKind", ""), math.min(v.animAccum, 0.25), t)
+			local look = if camera then camera.CFrame.Position else nil
+			MonsterModels.animate(v.rig, v.cf, state, attrNumber(root, "Speed", 0), windupProgress(root, kind), attrString(root, "AttackKind", ""), math.min(v.animAccum, 0.25), t, look)
 			v.animAccum = 0
 		end
 
 		-- Is it after me?
 		if root:GetAttribute("TargetUserId") == player.UserId and HUNTING[state] and not hidden then
 			hunted = math.max(hunted, math.clamp(1 - distance / 70, 0, 1))
+		end
+		if not hidden and not quiet and distance < closest then
+			closest = distance
 		end
 
 		-- Health bar: the King always (when near), otherwise what I'm fighting.
@@ -14163,6 +15091,10 @@ local function step(dt: number)
 	end
 	heartbeat:setVolume(if fear > 0.05 then fear else 0)
 	heartbeat:setSpeed(0.9 + fear * 0.5)
+
+	nearestHunter = closest
+	updateHorror(t)
+	updateScare(dt, t)
 end
 
 function MonsterController.init()
@@ -14177,6 +15109,12 @@ function MonsterController.init()
 	heartbeat = Audio.loop("Heartbeat")
 
 	buildBossBar()
+	buildScare()
+	buildVignette()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		baseFov = camera.FieldOfView
+	end
 end
 
 function MonsterController.start()
@@ -14189,13 +15127,17 @@ function MonsterController.start()
 		folder.ChildRemoved:Connect(removeVisual)
 	end)
 	RunService:BindToRenderStep("MonsterVisuals", Enum.RenderPriority.Camera.Value + 1, step)
+	if player.Character then
+		task.spawn(watchCharacter, player.Character)
+	end
+	player.CharacterAdded:Connect(watchCharacter)
 end
 
 return MonsterController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="86">
+          <Item class="ModuleScript" referent="89">
             <Properties>
               <string name="Name">ProgressionController</string>
               <string name="Source"><![CDATA[--!strict
@@ -14791,7 +15733,7 @@ return ProgressionController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">SettingsController</string>
               <string name="Source"><![CDATA[--!strict
@@ -14806,6 +15748,7 @@ return ProgressionController
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Remotes = require(Shared.Remotes)
@@ -14816,6 +15759,7 @@ local Effects = require(script.Parent.Parent.Effects)
 local UI = require(script.Parent.Parent.UI)
 local AtmosphereController = require(script.Parent.AtmosphereController)
 local FeedbackController = require(script.Parent.FeedbackController)
+local MonsterController = require(script.Parent.MonsterController)
 
 local SettingsController = {}
 
@@ -14854,6 +15798,7 @@ local function apply()
 	Effects.setReduced(s.reducedEffects)
 	AtmosphereController.setReduceFlashing(s.reduceFlashing)
 	FeedbackController.setReduceFlashing(s.reduceFlashing)
+	MonsterController.setComfort(s.jumpscares, s.reduceFlashing)
 	UI.setUserScale(s.uiScale)
 end
 
@@ -15044,7 +15989,8 @@ local function redraw()
 		toggle(0, "Camera shake", "shake", "Hits, the King's footsteps and fear.")
 		toggle(44, "Reduce flashing", "reduceFlashing", "Softer lightning and damage flashes.")
 		toggle(88, "Fewer particles", "reducedEffects", "Lighter effects for slower devices.")
-		scaleStepper(132)
+		toggle(132, "Jumpscares", "jumpscares", "A monster's face fills the screen when it hits you.")
+		scaleStepper(176)
 	else
 		local which = device()
 		UI.label({ Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 0, 24), Text = which .. " controls", FontFace = UI.Fonts.bold, Parent = body })
@@ -15101,6 +16047,44 @@ local function build()
 	UI.label({ Position = UDim2.fromOffset(18, 10), Size = UDim2.fromOffset(200, 30), Text = "SETTINGS", FontFace = UI.Fonts.title, TextSize = 22, Parent = window })
 	local close = UI.button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.fromOffset(34, 30), Text = "✕", Parent = window })
 	close.Activated:Connect(SettingsController.toggle)
+
+	-- Back to the lobby (only in the published game, where a lobby exists).
+	-- Press twice: the first press only asks.
+	local lobbyButton = UI.button({
+		Name = "ReturnToLobby",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -54, 0, 10),
+		Size = UDim2.fromOffset(150, 30),
+		Text = "Return to lobby",
+		TextSize = 13,
+		BackgroundColor3 = Color3.fromRGB(70, 40, 36),
+		Visible = Workspace:GetAttribute("LobbyAvailable") == true,
+		Parent = window,
+	})
+	Workspace:GetAttributeChangedSignal("LobbyAvailable"):Connect(function()
+		lobbyButton.Visible = Workspace:GetAttribute("LobbyAvailable") == true
+	end)
+	local armedUntil = 0
+	lobbyButton.Activated:Connect(function()
+		local now = os.clock()
+		if now < armedUntil then
+			armedUntil = 0
+			lobbyButton.Text = "Leaving..."
+			Remotes.get("ReturnToLobby"):FireServer()
+			task.delay(4, function()
+				lobbyButton.Text = "Return to lobby"
+			end)
+		else
+			armedUntil = now + 3
+			lobbyButton.Text = "Sure? Press again"
+			task.delay(3, function()
+				if os.clock() >= armedUntil then
+					lobbyButton.Text = "Return to lobby"
+				end
+			end)
+		end
+	end)
+
 	for i, name in { "Sound", "Comfort", "Controls" } do
 		local b = UI.button({ Position = UDim2.fromOffset(18 + (i - 1) * 120, 48), Size = UDim2.fromOffset(112, 30), Text = name, TextSize = 13, Parent = window })
 		b.Activated:Connect(function()
@@ -15157,7 +16141,7 @@ return SettingsController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">ShopController</string>
               <string name="Source"><![CDATA[--!strict
@@ -15364,7 +16348,7 @@ return ShopController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="92">
             <Properties>
               <string name="Name">SocialController</string>
               <string name="Source"><![CDATA[--!strict
@@ -15947,7 +16931,7 @@ return SocialController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="93">
             <Properties>
               <string name="Name">SoundscapeController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16159,7 +17143,7 @@ return SoundscapeController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="91">
+          <Item class="ModuleScript" referent="94">
             <Properties>
               <string name="Name">TeammateController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16667,7 +17651,7 @@ return TeammateController
             </Properties>
           </Item>
         </Item>
-        <Item class="ModuleScript" referent="92">
+        <Item class="ModuleScript" referent="95">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[--!strict
@@ -16952,7 +17936,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="93">
+        <Item class="LocalScript" referent="96">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -17016,123 +18000,559 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="94">
+        <Item class="ModuleScript" referent="97">
           <Properties>
             <string name="Name">MonsterModels</string>
             <string name="Source"><![CDATA[--!strict
 -- MonsterModels: builds each monster's model on the client and animates it
--- procedurally (no animation assets): limbs swing around hip and shoulder
--- pivots, the Crawler's body undulates, the King raises its arms before a
--- slam. Models face -Z with the ground at y = 0, around the monster's root.
+-- procedurally (no animation assets).
+--
+-- Every rig is a small skeleton: bones (hips, spine, neck, head, jaw, upper
+-- and lower limbs) each rotate about a pivot and carry their children, so a
+-- Watcher's elbow bends while its shoulder swings and its jaw hangs open while
+-- its head turns. Parts hang off bones. Models face -Z with the ground at
+-- y = 0, around the monster's root. Geometry below is written at scale 1.
+--
+-- What makes them frightening, in order of importance:
+--   * silhouettes that are almost human, and wrong: arms that reach the
+--     shins, knees that bend backwards, necks that are too long
+--   * faces: pale skulls, hollow eye sockets with pinpoint eyes, jaws that
+--     drop open, rows of teeth
+--   * eyes you can see through the fog in the dark (BillboardGui glows ignore
+--     fog), so at night you first see two points of light between the trees
+--   * motion: heads that slowly turn to follow YOU (further than a neck
+--     should turn), stillness broken by violent twitches, jerky limbs
+--
+-- MonsterController drives animate() each frame and owns everything else.
+
+local Workspace = game:GetService("Workspace")
 
 local MonsterModels = {}
 
+export type Bone = {
+	name: string,
+	parent: string?,
+	pivot: Vector3, -- rest pose, rig space
+}
+
 export type Joint = {
 	part: BasePart,
-	base: CFrame, -- rest pose relative to the root
-	pivot: Vector3, -- rotation point relative to the root
-	role: string, -- LegL | LegR | ArmL | ArmR | Head | Body | Leg1..6 | Seg1..3 | Static
+	base: CFrame, -- rest pose, rig space
+	bone: string,
 }
 
 export type Rig = {
 	kind: string,
 	model: Model,
+	scale: number,
+	bones: { Bone },
 	joints: { Joint },
 	eyes: { BasePart },
+	glows: { BillboardGui },
+	glowDots: { Frame },
+	eyeColor: Color3?,
 	phase: number,
+	headYaw: number,
+	headPitch: number,
+	twitchX: number,
+	twitchZ: number,
+	twitchUntil: number,
+	nextTwitch: number,
+	jaw: number, -- 0 closed .. 1 wide open (smoothed)
+	face: CFrame, -- rest pose: just in front of the face, looking out of it
+	faceSize: number,
+	useBulk: boolean, -- true once in the Workspace (BulkMoveTo needs that)
+	headPivot: Vector3?,
+	xform: { [string]: CFrame },
+	parts: { BasePart },
+	cframes: { CFrame },
 }
 
-local function add(rig: Rig, role: string, size: Vector3, base: CFrame, pivot: Vector3?, color: Color3, material: Enum.Material, shape: Enum.PartType?): BasePart
+------------------------------------------------------------------------------
+-- Building helpers
+------------------------------------------------------------------------------
+
+local function sc(rig: Rig, cf: CFrame): CFrame
+	return cf - cf.Position + cf.Position * rig.scale
+end
+
+local function bone(rig: Rig, name: string, parent: string?, pivot: Vector3)
+	table.insert(rig.bones, { name = name, parent = parent, pivot = pivot * rig.scale })
+end
+
+local function add(rig: Rig, boneName: string, size: Vector3, base: CFrame, color: Color3, material: Enum.Material, shape: Enum.PartType?): BasePart
 	local p = Instance.new("Part")
-	if shape then
+	local uniform = size.X == size.Y and size.Y == size.Z
+	if shape == Enum.PartType.Ball and not uniform then
+		-- A Ball part is always a sphere; an oval needs a sphere mesh.
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
+	elseif shape then
 		p.Shape = shape
 	end
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.Size = size
+	p.Size = size * rig.scale
 	p.Color = color
 	p.Material = material
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Name = role
+	p.Name = boneName
 	p.Parent = rig.model
-	table.insert(rig.joints, { part = p, base = base, pivot = pivot or base.Position, role = role })
+	local cf = sc(rig, base)
+	p.CFrame = cf
+	table.insert(rig.joints, { part = p, base = cf, bone = boneName })
 	return p
 end
 
-local function eye(rig: Rig, role: string, size: Vector3, base: CFrame, pivot: Vector3, color: Color3)
-	local p = add(rig, role, size, base, pivot, color, Enum.Material.Neon)
+-- A limb segment from a to b (rig space, scale 1), round-ish.
+local function seg(rig: Rig, boneName: string, a: Vector3, b: Vector3, thickness: number, color: Color3, material: Enum.Material): BasePart
+	local dir = b - a
+	local mid = (a + b) / 2
+	local up = if math.abs(dir.Unit.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis
+	local cf = CFrame.lookAt(mid, b, up) * CFrame.Angles(-math.pi / 2, 0, 0)
+	return add(rig, boneName, Vector3.new(thickness, dir.Magnitude, thickness), cf, color, material)
+end
+
+-- A glowing eye: a neon bead plus a fog-piercing glow you see from far away.
+local function eye(rig: Rig, boneName: string, size: Vector3, base: CFrame, color: Color3, glowSize: number?)
+	local p = add(rig, boneName, size, base, color, Enum.Material.Neon)
 	p.CastShadow = false
 	table.insert(rig.eyes, p)
+	if glowSize then
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "EyeGlow"
+		gui.Size = UDim2.fromScale(glowSize * rig.scale, glowSize * rig.scale)
+		gui.LightInfluence = 0
+		gui.AlwaysOnTop = false
+		gui.MaxDistance = 260
+		gui.Adornee = p
+		gui.Parent = p
+		local halo = Instance.new("Frame")
+		halo.AnchorPoint = Vector2.new(0.5, 0.5)
+		halo.Position = UDim2.fromScale(0.5, 0.5)
+		halo.Size = UDim2.fromScale(1, 1)
+		halo.BackgroundColor3 = color
+		halo.BackgroundTransparency = 0.82
+		halo.BorderSizePixel = 0
+		halo.Parent = gui
+		local haloCorner = Instance.new("UICorner")
+		haloCorner.CornerRadius = UDim.new(0.5, 0)
+		haloCorner.Parent = halo
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromScale(0.5, 0.5)
+		dot.Size = UDim2.fromScale(0.3, 0.3)
+		dot.BackgroundColor3 = color
+		dot.BackgroundTransparency = 0.05
+		dot.BorderSizePixel = 0
+		dot.Parent = halo
+		local dotCorner = Instance.new("UICorner")
+		dotCorner.CornerRadius = UDim.new(0.5, 0)
+		dotCorner.Parent = dot
+		table.insert(rig.glows, gui)
+		table.insert(rig.glowDots, halo)
+		table.insert(rig.glowDots, dot)
+	end
 end
 
-local function buildWatcher(rig: Rig, scale: number)
-	local skin = Color3.fromRGB(20, 20, 23)
-	local s = scale
-	add(rig, "LegL", Vector3.new(0.7, 6, 0.7) * s, CFrame.new(-0.7 * s, 3 * s, 0), Vector3.new(-0.7, 6, 0) * s, skin, Enum.Material.Slate)
-	add(rig, "LegR", Vector3.new(0.7, 6, 0.7) * s, CFrame.new(0.7 * s, 3 * s, 0), Vector3.new(0.7, 6, 0) * s, skin, Enum.Material.Slate)
-	add(rig, "Body", Vector3.new(2, 4.2, 1.1) * s, CFrame.new(0, 8 * s, 0) * CFrame.Angles(math.rad(-6), 0, 0), Vector3.new(0, 6, 0) * s, skin, Enum.Material.Slate)
-	add(rig, "ArmL", Vector3.new(0.5, 6.6, 0.5) * s, CFrame.new(-1.45 * s, 6.8 * s, 0), Vector3.new(-1.45, 9.9, 0) * s, skin, Enum.Material.Slate)
-	add(rig, "ArmR", Vector3.new(0.5, 6.6, 0.5) * s, CFrame.new(1.45 * s, 6.8 * s, 0), Vector3.new(1.45, 9.9, 0) * s, skin, Enum.Material.Slate)
-	add(rig, "Head", Vector3.new(1.3, 1.9, 1.2) * s, CFrame.new(0, 11.3 * s, 0), Vector3.new(0, 10.4, 0) * s, skin, Enum.Material.Slate)
-	local eyeColor = Color3.fromRGB(235, 240, 255)
-	eye(rig, "Head", Vector3.new(0.28, 0.16, 0.1) * s, CFrame.new(-0.3 * s, 11.6 * s, -0.62 * s), Vector3.new(0, 10.4, 0) * s, eyeColor)
-	eye(rig, "Head", Vector3.new(0.28, 0.16, 0.1) * s, CFrame.new(0.3 * s, 11.6 * s, -0.62 * s), Vector3.new(0, 10.4, 0) * s, eyeColor)
+-- A row of teeth along x in [-w/2, w/2] at height y, depth z. dir = -1 points down.
+local function teeth(rig: Rig, boneName: string, count: number, w: number, y: number, z: number, len: number, dir: number, color: Color3)
+	for i = 0, count - 1 do
+		local x = if count == 1 then 0 else -w / 2 + w * i / (count - 1)
+		local fang = (i == 1 or i == count - 2) and count >= 5
+		local l = if fang then len * 1.7 else len * (0.75 + ((i * 37) % 5) * 0.08)
+		add(rig, boneName, Vector3.new(0.07, l, 0.05), CFrame.new(x, y + dir * l / 2, z) * CFrame.Angles(0, 0, (i - (count - 1) / 2) * 0.04), color, Enum.Material.SmoothPlastic)
+	end
 end
 
-local function buildCrawler(rig: Rig)
-	local skin = Color3.fromRGB(46, 38, 36)
-	add(rig, "Seg1", Vector3.new(2.2, 1.2, 2.4), CFrame.new(0, 1.3, -1.6), nil, skin, Enum.Material.Slate)
-	add(rig, "Seg2", Vector3.new(2, 1.1, 2.2), CFrame.new(0, 1.2, 0.6), nil, skin, Enum.Material.Slate)
-	add(rig, "Seg3", Vector3.new(1.4, 0.9, 2), CFrame.new(0, 1, 2.6), nil, skin, Enum.Material.Slate)
-	add(rig, "Seg1", Vector3.new(1.6, 1, 1.4), CFrame.new(0, 1.5, -3.4), nil, skin, Enum.Material.Slate)
-	eye(rig, "Seg1", Vector3.new(1, 0.22, 0.1), CFrame.new(0, 1.3, -4.12), Vector3.new(0, 1.3, -4.1), Color3.fromRGB(255, 50, 40))
-	local i = 0
-	for _, z in { -1.6, 0.6, 2.6 } do
-		for _, side in { -1, 1 } do
-			i += 1
-			local attach = Vector3.new(side * 1, 1.1, z)
-			add(rig, "Leg" .. i, Vector3.new(2.8, 0.3, 0.3), CFrame.new(side * 2.2, 0.8, z) * CFrame.Angles(0, 0, side * 0.45), attach, Color3.fromRGB(30, 26, 26), Enum.Material.Slate)
+local BONE = Color3.fromRGB(206, 198, 184)
+local TOOTH = Color3.fromRGB(226, 220, 196)
+local GUM = Color3.fromRGB(70, 12, 14)
+local VOID = Color3.fromRGB(4, 4, 5)
+
+------------------------------------------------------------------------------
+-- The Watcher: a very tall, starved black figure with a pale skull face,
+-- arms that hang to its shins, backwards knees and lank hair.
+------------------------------------------------------------------------------
+
+local function buildWatcher(rig: Rig)
+	local skin = Color3.fromRGB(16, 16, 19)
+	local rag = Color3.fromRGB(30, 27, 26)
+	local slate = Enum.Material.Slate
+
+	bone(rig, "Hips", nil, Vector3.new(0, 7.6, 0))
+	bone(rig, "LegL", "Hips", Vector3.new(-0.62, 7.6, 0))
+	bone(rig, "ShinL", "LegL", Vector3.new(-0.62, 4.0, 0))
+	bone(rig, "LegR", "Hips", Vector3.new(0.62, 7.6, 0))
+	bone(rig, "ShinR", "LegR", Vector3.new(0.62, 4.0, 0))
+	bone(rig, "Spine", "Hips", Vector3.new(0, 8.0, 0))
+	bone(rig, "ArmL", "Spine", Vector3.new(-1.02, 11.2, 0))
+	bone(rig, "ForeL", "ArmL", Vector3.new(-1.05, 7.4, 0))
+	bone(rig, "ArmR", "Spine", Vector3.new(1.02, 11.2, 0))
+	bone(rig, "ForeR", "ArmR", Vector3.new(1.05, 7.4, 0))
+	bone(rig, "Head", "Spine", Vector3.new(0, 11.7, 0))
+	bone(rig, "Jaw", "Head", Vector3.new(0, 12.75, -0.05))
+
+	-- Legs: thin, knobbly, ending in long clawed feet.
+	for _, side in { -1, 1 } do
+		local L = if side < 0 then "L" else "R"
+		local x = side * 0.62
+		add(rig, "Leg" .. L, Vector3.new(0.52, 3.6, 0.52), CFrame.new(x, 5.8, 0), skin, slate)
+		add(rig, "Leg" .. L, Vector3.new(0.62, 0.62, 0.62), CFrame.new(x, 4.0, 0), skin, slate, Enum.PartType.Ball)
+		add(rig, "Shin" .. L, Vector3.new(0.4, 3.6, 0.4), CFrame.new(x, 2.2, 0), skin, slate)
+		add(rig, "Shin" .. L, Vector3.new(0.5, 0.28, 1.5), CFrame.new(x, 0.3, -0.45), skin, slate)
+		for _, toe in { -0.16, 0.16 } do
+			add(rig, "Shin" .. L, Vector3.new(0.1, 0.1, 0.8), CFrame.new(x + toe, 0.18, -1.45) * CFrame.Angles(0.25, 0, 0), BONE, Enum.Material.SmoothPlastic)
 		end
 	end
+
+	-- Pelvis, waist and a chest you can see the ribs through.
+	add(rig, "Hips", Vector3.new(1.35, 0.7, 0.7), CFrame.new(0, 7.75, 0), skin, slate)
+	add(rig, "Spine", Vector3.new(0.85, 1.7, 0.55), CFrame.new(0, 8.85, 0.05), skin, slate)
+	add(rig, "Spine", Vector3.new(1.75, 2.2, 0.9), CFrame.new(0, 10.45, 0.08), skin, slate)
+	for i = 0, 4 do
+		local y = 9.65 + i * 0.36
+		add(rig, "Spine", Vector3.new(1.8 - i * 0.04, 0.11, 0.2), CFrame.new(0, y, -0.38) * CFrame.Angles(0.15, 0, 0), BONE, Enum.Material.SmoothPlastic)
+	end
+	add(rig, "Spine", Vector3.new(0.16, 1.7, 0.18), CFrame.new(0, 10.4, -0.46), BONE, Enum.Material.SmoothPlastic) -- sternum
+	for i = 0, 6 do
+		add(rig, "Spine", Vector3.new(0.3, 0.3, 0.3), CFrame.new(0, 8.3 + i * 0.47, 0.56), BONE, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+	end
+	for _, side in { -1, 1 } do
+		add(rig, "Spine", Vector3.new(0.72, 0.72, 0.72), CFrame.new(side * 1.0, 11.3, 0.05), skin, slate, Enum.PartType.Ball)
+	end
+
+	-- Rags hanging from the hips.
+	for i, x in { -0.5, -0.1, 0.35, 0.55 } do
+		local z = if i % 2 == 0 then -0.36 else 0.36
+		add(rig, "Hips", Vector3.new(0.38, 1.6 + (i % 3) * 0.5, 0.05), CFrame.new(x, 6.9 - (i % 3) * 0.25, z) * CFrame.Angles(0, 0, x * 0.2), rag, Enum.Material.Fabric)
+	end
+
+	-- Arms: far too long. Fingers are claws that reach the shins.
+	for _, side in { -1, 1 } do
+		local L = if side < 0 then "L" else "R"
+		local x = side * 1.05
+		add(rig, "Arm" .. L, Vector3.new(0.36, 3.8, 0.36), CFrame.new(x, 9.3, 0), skin, slate)
+		add(rig, "Arm" .. L, Vector3.new(0.46, 0.46, 0.46), CFrame.new(x, 7.4, 0), skin, slate, Enum.PartType.Ball)
+		add(rig, "Fore" .. L, Vector3.new(0.3, 3.9, 0.3), CFrame.new(x, 5.45, 0), skin, slate)
+		add(rig, "Fore" .. L, Vector3.new(0.5, 0.75, 0.24), CFrame.new(x, 3.25, -0.02), skin, slate)
+		for f = -1.5, 1.5 do
+			add(rig, "Fore" .. L, Vector3.new(0.08, 1.9, 0.08), CFrame.new(x + f * 0.13, 2.0, -0.12 + math.abs(f) * 0.04) * CFrame.Angles(-0.28, 0, f * 0.05), BONE, Enum.Material.SmoothPlastic)
+		end
+	end
+
+	-- Head: neck, a pale elongated skull, hollow sockets with pinpoint eyes.
+	add(rig, "Head", Vector3.new(0.32, 1.0, 0.32), CFrame.new(0, 12.1, 0.12) * CFrame.Angles(-0.2, 0, 0), skin, slate)
+	add(rig, "Head", Vector3.new(1.15, 1.55, 1.25), CFrame.new(0, 13.25, -0.08), BONE, Enum.Material.Concrete)
+	add(rig, "Head", Vector3.new(1.0, 0.5, 1.1), CFrame.new(0, 14.1, 0.05), BONE, Enum.Material.Concrete) -- cranium
+	for _, side in { -1, 1 } do
+		add(rig, "Head", Vector3.new(0.36, 0.34, 0.08), CFrame.new(side * 0.27, 13.4, -0.71), VOID, Enum.Material.SmoothPlastic)
+		eye(rig, "Head", Vector3.new(0.09, 0.09, 0.04), CFrame.new(side * 0.27, 13.37, -0.75), Color3.fromRGB(235, 240, 255), 0.9)
+	end
+	add(rig, "Head", Vector3.new(0.14, 0.3, 0.08), CFrame.new(0, 13.0, -0.72), VOID, Enum.Material.SmoothPlastic) -- nose hole
+	add(rig, "Head", Vector3.new(0.82, 0.5, 0.06), CFrame.new(0, 12.6, -0.66), GUM, Enum.Material.SmoothPlastic) -- inside the mouth
+	teeth(rig, "Head", 9, 0.74, 12.78, -0.7, 0.22, -1, TOOTH)
+	-- Hair: long black strands over the back and sides of the skull.
+	for i, x in { -0.55, -0.4, -0.2, 0.05, 0.25, 0.45, 0.58 } do
+		local z = if math.abs(x) > 0.5 then -0.1 else 0.45
+		add(rig, "Head", Vector3.new(0.14, 2.2 + (i % 3) * 0.6, 0.06), CFrame.new(x, 13.3 - (i % 3) * 0.3, z) * CFrame.Angles(0, 0, x * 0.12), VOID, Enum.Material.Fabric)
+	end
+
+	-- Jaw: hinged at the back, its own teeth pointing up.
+	add(rig, "Jaw", Vector3.new(0.95, 0.32, 1.05), CFrame.new(0, 12.32, -0.24), BONE, Enum.Material.Concrete)
+	teeth(rig, "Jaw", 8, 0.7, 12.48, -0.68, 0.2, 1, TOOTH)
+
+	rig.face = CFrame.new(0, 13.0, -0.8)
+	rig.faceSize = 1.6
 end
+
+------------------------------------------------------------------------------
+-- The Crawler: a pale, wet, spider-shaped thing. Six long legs whose knees
+-- stand above its body, a cluster of red eyes, mandibles that clack.
+------------------------------------------------------------------------------
+
+local function buildCrawler(rig: Rig)
+	local skin = Color3.fromRGB(150, 126, 118)
+	local dark = Color3.fromRGB(58, 44, 42)
+	local wet = Enum.Material.SmoothPlastic
+
+	bone(rig, "Hips", nil, Vector3.new(0, 1.8, 0))
+	bone(rig, "Tail", "Hips", Vector3.new(0, 1.9, 0.5))
+	bone(rig, "Head", "Hips", Vector3.new(0, 1.9, -2.0))
+	bone(rig, "JawL", "Head", Vector3.new(-0.4, 1.6, -3.1))
+	bone(rig, "JawR", "Head", Vector3.new(0.4, 1.6, -3.1))
+
+	add(rig, "Hips", Vector3.new(2.3, 1.3, 2.5), CFrame.new(0, 1.85, -0.8), skin, wet, Enum.PartType.Ball)
+	add(rig, "Tail", Vector3.new(2.1, 1.7, 3.0), CFrame.new(0, 2.15, 1.9) * CFrame.Angles(0.2, 0, 0), skin, wet, Enum.PartType.Ball)
+	for i = 0, 5 do
+		-- A ridge of spines down its back.
+		local z = -1.6 + i * 0.7
+		local b = if z > 0.4 then "Tail" else "Hips"
+		add(rig, b, Vector3.new(0.16, 0.75 + (i % 2) * 0.3, 0.16), CFrame.new(0, 2.75 + (if z > 0.4 then 0.3 else 0), z) * CFrame.Angles(0.5, 0, 0), BONE, Enum.Material.SmoothPlastic)
+	end
+	for i = 0, 3 do
+		-- Darker bands, like a body that was stitched from parts.
+		local z = -1.2 + i * 1.0
+		add(rig, if z > 0.4 then "Tail" else "Hips", Vector3.new(2.2, 0.12, 0.14), CFrame.new(0, 2.35 + (if z > 0.4 then 0.2 else 0), z), dark, wet)
+	end
+
+	-- Head: a blunt pale skull with six red eyes and a round mouth.
+	add(rig, "Head", Vector3.new(1.5, 1.15, 1.4), CFrame.new(0, 1.95, -2.65), skin, wet, Enum.PartType.Ball)
+	local eyeRed = Color3.fromRGB(255, 50, 40)
+	for i, p in { Vector2.new(-0.24, 2.2), Vector2.new(0.24, 2.2), Vector2.new(-0.46, 2.06), Vector2.new(0.46, 2.06), Vector2.new(-0.12, 2.36), Vector2.new(0.12, 2.36) } do
+		-- On the surface of the oval head (radii 0.75, 0.575, 0.7).
+		local u, w = p.X / 0.75, (p.Y - 1.95) / 0.575
+		local z = -2.65 - 0.7 * math.sqrt(math.max(0, 1 - u * u - w * w)) - 0.02
+		eye(rig, "Head", Vector3.new(0.17, 0.17, 0.17), CFrame.new(p.X, p.Y, z), eyeRed, if i <= 2 then 0.7 else nil)
+	end
+	add(rig, "Head", Vector3.new(0.7, 0.5, 0.1), CFrame.new(0, 1.7, -3.32), GUM, wet, Enum.PartType.Ball)
+	for i = 0, 7 do
+		local a = i / 8 * math.pi * 2
+		add(rig, "Head", Vector3.new(0.06, 0.18, 0.05), CFrame.new(math.cos(a) * 0.3, 1.7 + math.sin(a) * 0.2, -3.36) * CFrame.Angles(0, 0, a + math.pi / 2), TOOTH, Enum.Material.SmoothPlastic)
+	end
+	for _, side in { -1, 1 } do
+		local b = if side < 0 then "JawL" else "JawR"
+		add(rig, b, Vector3.new(0.18, 0.18, 1.2), CFrame.new(side * 0.48, 1.52, -3.6) * CFrame.Angles(0, side * 0.35, 0), dark, wet)
+		add(rig, b, Vector3.new(0.12, 0.12, 0.55), CFrame.new(side * 0.3, 1.5, -4.25) * CFrame.Angles(0, side * -0.6, 0), BONE, Enum.Material.SmoothPlastic)
+	end
+
+	-- Six legs, each in two segments: up to a high knee, then down to a claw.
+	local i = 0
+	for _, z in { -1.6, -0.4, 0.8 } do
+		for _, side in { -1, 1 } do
+			i += 1
+			local hip = Vector3.new(side * 1.05, 1.95, z)
+			local knee = Vector3.new(side * 2.7, 3.7, z + (z * 0.25))
+			local foot = Vector3.new(side * 3.6, 0.05, z + z * 0.55)
+			bone(rig, "Leg" .. i, "Hips", hip)
+			bone(rig, "Foot" .. i, "Leg" .. i, knee)
+			seg(rig, "Leg" .. i, hip, knee, 0.26, skin, wet)
+			add(rig, "Leg" .. i, Vector3.new(0.34, 0.34, 0.34), CFrame.new(knee), dark, wet, Enum.PartType.Ball)
+			seg(rig, "Foot" .. i, knee, foot:Lerp(knee, 0.2), 0.2, skin, wet)
+			seg(rig, "Foot" .. i, foot:Lerp(knee, 0.2), foot, 0.12, BONE, Enum.Material.SmoothPlastic)
+		end
+	end
+
+	rig.face = CFrame.new(0, 2.0, -3.45)
+	rig.faceSize = 1.3
+end
+
+------------------------------------------------------------------------------
+-- The Mimic: from a distance, a lost survivor in a red flannel shirt. Closer,
+-- the neck is too long, the arms too long, and the face is all smile.
+------------------------------------------------------------------------------
 
 local function buildMimic(rig: Rig)
-	local skin = Color3.fromRGB(188, 182, 174)
-	add(rig, "Body", Vector3.new(3.6, 3.2, 3.6), CFrame.new(0, 3, 0.4), Vector3.new(0, 1.5, 0), skin, Enum.Material.SmoothPlastic, Enum.PartType.Ball)
-	add(rig, "Head", Vector3.new(0.8, 3, 0.8), CFrame.new(0, 5.6, -0.7) * CFrame.Angles(math.rad(-25), 0, 0), Vector3.new(0, 4.4, 0), skin, Enum.Material.SmoothPlastic)
-	add(rig, "Head", Vector3.new(1.4, 1.7, 1.4), CFrame.new(0, 7.2, -1.3), Vector3.new(0, 4.4, 0), skin, Enum.Material.SmoothPlastic)
-	eye(rig, "Head", Vector3.new(0.25, 1.1, 0.1), CFrame.new(0, 7.1, -2.02), Vector3.new(0, 4.4, 0), Color3.fromRGB(255, 240, 220))
-	add(rig, "ArmL", Vector3.new(0.45, 5.4, 0.45), CFrame.new(-2, 2.9, -0.5), Vector3.new(-2, 5.4, -0.5), skin, Enum.Material.SmoothPlastic)
-	add(rig, "ArmR", Vector3.new(0.45, 5.4, 0.45), CFrame.new(2, 2.9, -0.5), Vector3.new(2, 5.4, -0.5), skin, Enum.Material.SmoothPlastic)
-	add(rig, "LegL", Vector3.new(0.8, 2.2, 0.8), CFrame.new(-0.9, 1.1, 0.6), Vector3.new(-0.9, 2.2, 0.6), skin, Enum.Material.SmoothPlastic)
-	add(rig, "LegR", Vector3.new(0.8, 2.2, 0.8), CFrame.new(0.9, 1.1, 0.6), Vector3.new(0.9, 2.2, 0.6), skin, Enum.Material.SmoothPlastic)
+	local skin = Color3.fromRGB(196, 186, 176)
+	local shirt = Color3.fromRGB(118, 44, 40)
+	local pants = Color3.fromRGB(46, 48, 56)
+	local fabric = Enum.Material.Fabric
+	local flesh = Enum.Material.SmoothPlastic
+
+	bone(rig, "Hips", nil, Vector3.new(0, 3.5, 0))
+	bone(rig, "LegL", "Hips", Vector3.new(-0.5, 3.5, 0))
+	bone(rig, "ShinL", "LegL", Vector3.new(-0.5, 1.75, 0))
+	bone(rig, "LegR", "Hips", Vector3.new(0.5, 3.5, 0))
+	bone(rig, "ShinR", "LegR", Vector3.new(0.5, 1.75, 0))
+	bone(rig, "Spine", "Hips", Vector3.new(0, 3.7, 0))
+	bone(rig, "ArmL", "Spine", Vector3.new(-1.15, 5.8, 0))
+	bone(rig, "ForeL", "ArmL", Vector3.new(-1.2, 3.5, 0))
+	bone(rig, "ArmR", "Spine", Vector3.new(1.15, 5.8, 0))
+	bone(rig, "ForeR", "ArmR", Vector3.new(1.2, 3.5, 0))
+	bone(rig, "Neck1", "Spine", Vector3.new(0, 5.95, 0))
+	bone(rig, "Neck2", "Neck1", Vector3.new(0, 6.95, 0))
+	bone(rig, "Head", "Neck2", Vector3.new(0, 7.95, 0))
+	bone(rig, "Jaw", "Head", Vector3.new(0, 8.45, 0.1))
+
+	for _, side in { -1, 1 } do
+		local L = if side < 0 then "L" else "R"
+		local x = side * 0.5
+		add(rig, "Leg" .. L, Vector3.new(0.75, 1.8, 0.75), CFrame.new(x, 2.6, 0), pants, fabric)
+		add(rig, "Shin" .. L, Vector3.new(0.65, 1.6, 0.65), CFrame.new(x, 0.9, 0), pants, fabric)
+		add(rig, "Shin" .. L, Vector3.new(0.7, 0.35, 1.1), CFrame.new(x, 0.18, -0.15), Color3.fromRGB(28, 24, 22), Enum.Material.Leather)
+	end
+	add(rig, "Spine", Vector3.new(1.8, 2.3, 0.95), CFrame.new(0, 4.85, 0), shirt, fabric)
+	add(rig, "Spine", Vector3.new(0.55, 0.9, 0.98), CFrame.new(0.35, 4.3, -0.01), Color3.fromRGB(64, 18, 18), fabric) -- a dark stain
+	add(rig, "Spine", Vector3.new(1.84, 0.1, 0.99), CFrame.new(0, 5.2, 0), Color3.fromRGB(40, 30, 30), fabric) -- flannel check
+	add(rig, "Spine", Vector3.new(1.84, 0.1, 0.99), CFrame.new(0, 4.5, 0), Color3.fromRGB(40, 30, 30), fabric)
+
+	for _, side in { -1, 1 } do
+		local L = if side < 0 then "L" else "R"
+		local x = side * 1.2
+		add(rig, "Arm" .. L, Vector3.new(0.5, 2.4, 0.5), CFrame.new(x, 4.65, 0), shirt, fabric)
+		add(rig, "Fore" .. L, Vector3.new(0.38, 2.1, 0.38), CFrame.new(x, 2.45, 0), skin, flesh)
+		add(rig, "Fore" .. L, Vector3.new(0.42, 0.55, 0.2), CFrame.new(x, 1.15, 0), skin, flesh)
+		for f = -1.5, 1.5 do
+			-- Fingers that nearly brush the ground.
+			add(rig, "Fore" .. L, Vector3.new(0.07, 0.9, 0.07), CFrame.new(x + f * 0.1, 0.5, -0.05) * CFrame.Angles(-0.2, 0, 0), skin, flesh)
+		end
+	end
+
+	-- The neck: three pale segments that can bend like a snake's.
+	add(rig, "Neck1", Vector3.new(0.42, 1.05, 0.42), CFrame.new(0, 6.45, 0), skin, flesh)
+	add(rig, "Neck2", Vector3.new(0.38, 1.05, 0.38), CFrame.new(0, 7.45, 0), skin, flesh)
+	add(rig, "Head", Vector3.new(0.34, 0.6, 0.34), CFrame.new(0, 8.15, 0), skin, flesh)
+
+	-- The face: black eyes and a grin from ear to ear.
+	add(rig, "Head", Vector3.new(1.0, 1.25, 1.05), CFrame.new(0, 8.95, -0.05), skin, flesh)
+	for _, side in { -1, 1 } do
+		add(rig, "Head", Vector3.new(0.24, 0.3, 0.06), CFrame.new(side * 0.24, 9.2, -0.58), VOID, flesh)
+		eye(rig, "Head", Vector3.new(0.06, 0.06, 0.03), CFrame.new(side * 0.24, 9.18, -0.62), Color3.fromRGB(255, 240, 220), 0.6)
+	end
+	-- The grin runs from ear to ear, round the sides of the head.
+	add(rig, "Head", Vector3.new(0.98, 0.34, 0.06), CFrame.new(0, 8.64, -0.6), GUM, flesh)
+	for _, side in { -1, 1 } do
+		add(rig, "Head", Vector3.new(0.06, 0.2, 0.55), CFrame.new(side * 0.5, 8.7, -0.3) * CFrame.Angles(0, 0, side * -0.25), GUM, flesh)
+	end
+	teeth(rig, "Head", 13, 0.94, 8.8, -0.64, 0.17, -1, TOOTH)
+	for i, x in { -0.45, -0.25, 0.0, 0.3, 0.48 } do
+		add(rig, "Head", Vector3.new(0.18, 1.1 + (i % 2) * 0.5, 0.06), CFrame.new(x, 9.25, 0.5), Color3.fromRGB(34, 26, 20), fabric)
+	end
+	add(rig, "Jaw", Vector3.new(0.9, 0.3, 0.95), CFrame.new(0, 8.36, -0.1), skin, flesh)
+	teeth(rig, "Jaw", 12, 0.86, 8.48, -0.62, 0.15, 1, TOOTH)
+
+	rig.face = CFrame.new(0, 8.95, -0.65)
+	rig.faceSize = 1.25
 end
 
+------------------------------------------------------------------------------
+-- The Forest King: a tree that learned to walk. Antlers of dead branches, a
+-- bleached-wood skull for a face, and a glowing heart inside a cage of roots.
+------------------------------------------------------------------------------
+
 local function buildKing(rig: Rig)
-	local bark = Color3.fromRGB(58, 44, 34)
-	local moss = Color3.fromRGB(46, 70, 40)
-	add(rig, "LegL", Vector3.new(8.5, 2.8, 2.8), CFrame.new(-2.6, 4.2, 0) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(-2.6, 8.4, 0), bark, Enum.Material.Wood, Enum.PartType.Cylinder)
-	add(rig, "LegR", Vector3.new(8.5, 2.8, 2.8), CFrame.new(2.6, 4.2, 0) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(2.6, 8.4, 0), bark, Enum.Material.Wood, Enum.PartType.Cylinder)
-	add(rig, "Body", Vector3.new(8, 9, 5), CFrame.new(0, 13, 0), Vector3.new(0, 8.4, 0), bark, Enum.Material.Wood)
-	add(rig, "Body", Vector3.new(5, 3, 5.4), CFrame.new(-1.5, 16.5, 0.4), Vector3.new(0, 8.4, 0), moss, Enum.Material.LeafyGrass, Enum.PartType.Ball)
-	add(rig, "ArmL", Vector3.new(2.2, 11, 2.2), CFrame.new(-5.4, 11.5, 0), Vector3.new(-5.4, 16.5, 0), bark, Enum.Material.Wood)
-	add(rig, "ArmR", Vector3.new(2.2, 11, 2.2), CFrame.new(5.4, 11.5, 0), Vector3.new(5.4, 16.5, 0), bark, Enum.Material.Wood)
-	add(rig, "Head", Vector3.new(3.8, 3.8, 3.4), CFrame.new(0, 19.6, -0.4), Vector3.new(0, 17.5, 0), bark, Enum.Material.Wood)
-	for i, angle in { -40, -15, 15, 40 } do
-		add(rig, "Head", Vector3.new(0.6, 6 - math.abs(i - 2.5), 0.6), CFrame.new(math.rad(angle) * 3, 23, 0) * CFrame.Angles(0, 0, math.rad(-angle)), Vector3.new(0, 17.5, 0), Color3.fromRGB(80, 66, 54), Enum.Material.Wood)
-	end
+	local bark = Color3.fromRGB(52, 40, 31)
+	local darkBark = Color3.fromRGB(34, 26, 21)
+	local moss = Color3.fromRGB(44, 66, 38)
+	local wood = Enum.Material.Wood
 	local glow = Color3.fromRGB(120, 255, 140)
-	eye(rig, "Head", Vector3.new(0.7, 0.45, 0.2), CFrame.new(-0.9, 19.9, -2.15), Vector3.new(0, 17.5, 0), glow)
-	eye(rig, "Head", Vector3.new(0.7, 0.45, 0.2), CFrame.new(0.9, 19.9, -2.15), Vector3.new(0, 17.5, 0), glow)
+
+	bone(rig, "Hips", nil, Vector3.new(0, 9.0, 0))
+	bone(rig, "LegL", "Hips", Vector3.new(-2.6, 9.0, 0))
+	bone(rig, "ShinL", "LegL", Vector3.new(-2.6, 4.6, 0))
+	bone(rig, "LegR", "Hips", Vector3.new(2.6, 9.0, 0))
+	bone(rig, "ShinR", "LegR", Vector3.new(2.6, 4.6, 0))
+	bone(rig, "Spine", "Hips", Vector3.new(0, 9.5, 0))
+	bone(rig, "ArmL", "Spine", Vector3.new(-5.0, 17.0, 0))
+	bone(rig, "ForeL", "ArmL", Vector3.new(-5.6, 11.2, 0))
+	bone(rig, "ArmR", "Spine", Vector3.new(5.0, 17.0, 0))
+	bone(rig, "ForeR", "ArmR", Vector3.new(5.6, 11.2, 0))
+	bone(rig, "Head", "Spine", Vector3.new(0, 18.6, 0))
+	bone(rig, "Jaw", "Head", Vector3.new(0, 19.6, 0.6))
+
+	for _, side in { -1, 1 } do
+		local L = if side < 0 then "L" else "R"
+		local x = side * 2.6
+		add(rig, "Leg" .. L, Vector3.new(4.6, 2.7, 2.7), CFrame.new(x, 6.8, 0) * CFrame.Angles(0, 0, math.rad(90)), bark, wood, Enum.PartType.Cylinder)
+		add(rig, "Shin" .. L, Vector3.new(4.4, 2.3, 2.3), CFrame.new(x, 2.5, 0) * CFrame.Angles(0, 0, math.rad(90)), bark, wood, Enum.PartType.Cylinder)
+		for r = -1, 1 do
+			-- Roots splay out of each foot like claws.
+			local a = Vector3.new(x + r * 0.6, 0.9, -0.6)
+			seg(rig, "Shin" .. L, a, a + Vector3.new(r * 1.6, -0.8, -2.4), 0.55, darkBark, wood)
+		end
+	end
+
+	add(rig, "Hips", Vector3.new(6.4, 2.2, 4.0), CFrame.new(0, 9.6, 0), bark, wood)
+	add(rig, "Spine", Vector3.new(8.0, 7.6, 5.0), CFrame.new(0, 14.2, 0.4), bark, wood)
+	-- The chest is hollow: a dark cavity, a cage of roots, a living heart.
+	add(rig, "Spine", Vector3.new(4.4, 4.6, 0.4), CFrame.new(0, 14.4, -2.0), VOID, Enum.Material.SmoothPlastic)
+	local heart = add(rig, "Spine", Vector3.new(1.7, 1.9, 1.7), CFrame.new(0, 14.3, -1.7), glow, Enum.Material.Neon, Enum.PartType.Ball)
+	heart.CastShadow = false
+	table.insert(rig.eyes, heart)
+	local heartLight = Instance.new("PointLight")
+	heartLight.Name = "HeartLight"
+	heartLight.Color = glow
+	heartLight.Range = 20
+	heartLight.Brightness = 2
+	heartLight.Shadows = false
+	heartLight.Parent = heart
+	for i = -2, 2 do
+		local x = i * 0.95
+		seg(rig, "Spine", Vector3.new(x * 1.2, 16.9, -2.0), Vector3.new(x * 0.7, 12.0, -2.4), 0.45, darkBark, wood)
+	end
+	seg(rig, "Spine", Vector3.new(-2.4, 16.6, -2.2), Vector3.new(2.4, 16.6, -2.2), 0.5, darkBark, wood)
+	seg(rig, "Spine", Vector3.new(-2.2, 12.1, -2.3), Vector3.new(2.2, 12.1, -2.3), 0.5, darkBark, wood)
+	add(rig, "Spine", Vector3.new(5.0, 3.0, 5.4), CFrame.new(-2.2, 18.0, 0.6), moss, Enum.Material.LeafyGrass, Enum.PartType.Ball)
+	add(rig, "Spine", Vector3.new(3.4, 2.2, 4.0), CFrame.new(2.8, 17.8, 0.8), moss, Enum.Material.LeafyGrass, Enum.PartType.Ball)
+	for i = 0, 5 do
+		-- Vines hanging off the shoulders.
+		local x = -3.4 + i * 1.35
+		add(rig, "Spine", Vector3.new(0.18, 3.5 + (i % 3) * 1.4, 0.18), CFrame.new(x, 15.4 - (i % 3) * 0.7, -1.6 + (i % 2) * 0.4), Color3.fromRGB(38, 58, 30), Enum.Material.Grass)
+	end
+
+	for _, side in { -1, 1 } do
+		local L = if side < 0 then "L" else "R"
+		local sx = side * 5.0
+		seg(rig, "Arm" .. L, Vector3.new(sx, 17.2, 0), Vector3.new(side * 5.6, 11.2, 0), 2.1, bark, wood)
+		add(rig, "Arm" .. L, Vector3.new(2.3, 2.3, 2.3), CFrame.new(side * 5.6, 11.2, 0), darkBark, wood, Enum.PartType.Ball)
+		seg(rig, "Fore" .. L, Vector3.new(side * 5.6, 11.2, 0), Vector3.new(side * 5.9, 5.0, -0.6), 1.7, bark, wood)
+		for f = -1, 1 do
+			-- Branch fingers, longer than a person is tall.
+			local a = Vector3.new(side * 5.9 + f * 0.5, 5.2, -0.6)
+			seg(rig, "Fore" .. L, a, a + Vector3.new(f * 0.9 + side * 0.4, -3.6, -1.4), 0.4, darkBark, wood)
+		end
+	end
+
+	-- Head: a bark skull behind a bleached mask, with antlers.
+	add(rig, "Head", Vector3.new(4.0, 4.2, 3.8), CFrame.new(0, 21.0, 0.3), bark, wood)
+	add(rig, "Head", Vector3.new(3.6, 3.4, 0.6), CFrame.new(0, 21.3, -1.75), BONE, Enum.Material.Wood)
+	for _, side in { -1, 1 } do
+		add(rig, "Head", Vector3.new(1.0, 0.95, 0.2), CFrame.new(side * 0.85, 21.9, -2.07), VOID, Enum.Material.SmoothPlastic)
+		eye(rig, "Head", Vector3.new(0.34, 0.34, 0.1), CFrame.new(side * 0.85, 21.85, -2.18), glow, 2.2)
+	end
+	add(rig, "Head", Vector3.new(2.6, 0.9, 0.2), CFrame.new(0, 20.35, -2.07), GUM, Enum.Material.SmoothPlastic)
+	teeth(rig, "Head", 8, 2.3, 20.75, -2.12, 0.55, -1, BONE)
+	add(rig, "Jaw", Vector3.new(3.2, 1.1, 3.0), CFrame.new(0, 19.35, -0.8), BONE, Enum.Material.Wood)
+	teeth(rig, "Jaw", 7, 2.2, 19.9, -2.1, 0.5, 1, BONE)
+	for _, side in { -1, 1 } do
+		-- Antlers: a main branch with two forks.
+		local base = Vector3.new(side * 1.5, 22.9, 0.2)
+		local mid = Vector3.new(side * 3.4, 26.0, 0.4)
+		local tip = Vector3.new(side * 4.6, 29.6, 0.2)
+		seg(rig, "Head", base, mid, 0.55, darkBark, wood)
+		seg(rig, "Head", mid, tip, 0.42, darkBark, wood)
+		seg(rig, "Head", mid, Vector3.new(side * 6.4, 27.0, -0.6), 0.36, darkBark, wood)
+		seg(rig, "Head", tip, Vector3.new(side * 6.0, 30.8, 0.8), 0.28, darkBark, wood)
+		seg(rig, "Head", tip, Vector3.new(side * 3.6, 31.6, -0.4), 0.28, darkBark, wood)
+	end
+
+	rig.face = CFrame.new(0, 21.0, -2.3)
+	rig.faceSize = 4.5
 end
 
 function MonsterModels.build(kind: string, scale: number): Rig
 	local model = Instance.new("Model")
 	model.Name = kind .. "Visual"
-	local rig: Rig = { kind = kind, model = model, joints = {}, eyes = {}, phase = math.random() * 10 }
+	local rig: Rig = {
+		kind = kind,
+		model = model,
+		scale = scale,
+		bones = {},
+		joints = {},
+		eyes = {},
+		glows = {},
+		glowDots = {},
+		eyeColor = nil,
+		phase = math.random() * 10,
+		headYaw = 0,
+		headPitch = 0,
+		twitchX = 0,
+		twitchZ = 0,
+		twitchUntil = 0,
+		nextTwitch = 0,
+		jaw = 0,
+		face = CFrame.identity,
+		faceSize = 1,
+		useBulk = false,
+		headPivot = nil,
+		xform = {},
+		parts = {},
+		cframes = {},
+	}
 	if kind == "Crawler" then
 		buildCrawler(rig)
 	elseif kind == "Mimic" then
@@ -17140,81 +18560,243 @@ function MonsterModels.build(kind: string, scale: number): Rig
 	elseif kind == "King" then
 		buildKing(rig)
 	else
-		buildWatcher(rig, scale)
+		buildWatcher(rig)
+	end
+	rig.face = sc(rig, rig.face)
+	rig.faceSize *= scale
+	for i, j in rig.joints do
+		rig.parts[i] = j.part
+		rig.cframes[i] = j.base
+	end
+	for _, b in rig.bones do
+		if b.name == "Head" then
+			rig.headPivot = b.pivot
+		end
 	end
 	return rig
 end
 
-local function rotateAbout(base: CFrame, pivot: Vector3, rotation: CFrame): CFrame
-	return CFrame.new(pivot) * rotation * CFrame.new(-pivot) * base
-end
+------------------------------------------------------------------------------
+-- Animation
+------------------------------------------------------------------------------
 
 local MOVING: { [string]: boolean } = {
 	Wander = true, Investigate = true, Circle = true, Search = true, Chase = true,
 	Retreat = true, Flee = true, Stalk = true, Charge = true,
 }
+local TRACKS: { [string]: boolean } = {
+	Watch = true, Lure = true, Stalk = true, Chase = true, Investigate = true, Circle = true,
+	Search = true, Wander = true, Windup = true, Charge = true,
+}
+
+type Style = {
+	stride: number, -- gait phase per stud
+	legSwing: number,
+	armSwing: number,
+	chaseLean: number,
+	headLimit: number, -- how far the head turns to follow you (radians)
+	headSpeed: number,
+	twitch: number, -- twitch strength
+	reverseKnee: boolean,
+}
+
+local STYLES: { [string]: Style } = {
+	Watcher = { stride = 0.42, legSwing = 0.55, armSwing = 0.25, chaseLean = -0.55, headLimit = 2.6, headSpeed = 2.2, twitch = 0.55, reverseKnee = true },
+	Mimic = { stride = 0.75, legSwing = 0.6, armSwing = 0.45, chaseLean = -0.35, headLimit = 3.1, headSpeed = 5, twitch = 0.8, reverseKnee = false },
+	King = { stride = 0.28, legSwing = 0.4, armSwing = 0.3, chaseLean = -0.3, headLimit = 1.0, headSpeed = 1.2, twitch = 0.15, reverseKnee = false },
+	Crawler = { stride = 1.4, legSwing = 0.5, armSwing = 0, chaseLean = 0, headLimit = 1.2, headSpeed = 6, twitch = 0.35, reverseKnee = false },
+}
+
+local function rotX(a: number): CFrame
+	return CFrame.Angles(a, 0, 0)
+end
 
 -- Poses the rig for this frame.
---   speed: current ground speed (studs/s)
+--   root: the monster's smoothed CFrame (ground level, facing -Z)
 --   state: the server's State attribute
+--   speed: current ground speed (studs/s)
 --   windup: 0..1 while an attack is being telegraphed, then 0
-function MonsterModels.animate(rig: Rig, root: CFrame, state: string, speed: number, windup: number, attackKind: string, dt: number, t: number)
-	local stride = if rig.kind == "Crawler" then 1.4 elseif rig.kind == "King" then 0.35 else 0.55
+--   look: where to stare (the local camera), or nil
+function MonsterModels.animate(rig: Rig, root: CFrame, state: string, speed: number, windup: number, attackKind: string, dt: number, t: number, look: Vector3?)
+	local style = STYLES[rig.kind] or STYLES.Watcher
+	local s = rig.scale
 	if MOVING[state] then
-		rig.phase += dt * speed * stride
+		rig.phase += dt * speed * style.stride / s
 	end
 	local swing = math.sin(rig.phase)
 	local amp = math.clamp(speed / 12, 0, 1)
 	local still = state == "Watch" or state == "Lure" or state == "Stalk" or speed < 0.5
 	local trapped = state == "Trapped" or state == "Stagger"
 	local dying = state == "Dying"
+	local chasing = state == "Chase" or state == "Charge" or state == "Windup"
 
-	for i, j in rig.joints do
-		local offset = CFrame.identity
-		local role = j.role
-		if dying then
-			offset = CFrame.Angles(math.rad(-80), 0, 0) -- collapses forward
-			j.part.CFrame = root * rotateAbout(j.base, Vector3.zero, offset)
-			continue
-		end
-		if role == "LegL" then
-			offset = CFrame.Angles(swing * 0.6 * amp, 0, 0)
-		elseif role == "LegR" then
-			offset = CFrame.Angles(-swing * 0.6 * amp, 0, 0)
-		elseif role == "ArmL" or role == "ArmR" then
-			local sign = if role == "ArmL" then -1 else 1
-			local a = sign * swing * 0.5 * amp
-			if windup > 0 then
-				-- Raise the arms: forward for a strike, overhead for the King's slam.
-				local lift = if attackKind == "Slam" then -2.8 else -1.7
-				a = lift * windup
-			end
-			if trapped then
-				a = math.sin(t * 20 + i) * 0.4
-			end
-			offset = CFrame.Angles(a, 0, sign * 0.05)
-		elseif role == "Head" then
-			-- Eerie tilt when watching; jitter when hurt or trapped.
-			local tilt = if still then math.sin(t * 0.7) * 0.25 + 0.2 else 0
-			if trapped then
-				tilt = math.sin(t * 30) * 0.15
-			end
-			offset = CFrame.Angles(windup * -0.3, 0, tilt)
-		elseif role == "Body" then
-			local lean = if state == "Chase" or state == "Charge" then -0.25 else 0
-			offset = CFrame.Angles(lean + windup * -0.15, 0, if still then math.sin(t * 1.3) * 0.03 else swing * 0.04 * amp)
-		elseif string.sub(role, 1, 3) == "Leg" then
-			-- Crawler legs scuttle around their body attachment.
-			local n = tonumber(string.sub(role, 4)) or 1
-			offset = CFrame.Angles(0, math.sin(rig.phase * 2 + n * 1.7) * 0.5 * amp, math.sin(rig.phase * 2 + n) * 0.2 * amp)
-		elseif string.sub(role, 1, 3) == "Seg" then
-			local n = tonumber(string.sub(role, 4)) or 1
-			local sway = math.sin(rig.phase + n * 0.9) * 0.35 * amp
-			j.part.CFrame = root * CFrame.new(sway, if windup > 0 then windup * 0.8 else 0, 0) * j.base
-			continue
-		end
-		j.part.CFrame = root * rotateAbout(j.base, j.pivot, offset)
+	-- Twitches: stillness broken by a violent jerk of the head.
+	if t >= rig.nextTwitch then
+		local strength = style.twitch * (if still then 1 else 0.6) * (if chasing then 1.3 else 1)
+		rig.twitchX = (math.random() - 0.5) * strength
+		rig.twitchZ = (math.random() - 0.5) * strength * 1.6
+		rig.twitchUntil = t + 0.06 + math.random() * 0.1
+		rig.nextTwitch = t + (if chasing then 0.4 + math.random() * 1.2 else 0.9 + math.random() * 3.2)
 	end
+	local twitching = t < rig.twitchUntil
+
+	-- The head follows you.
+	local wantYaw, wantPitch = 0, 0
+	local headPivot = rig.headPivot
+	if look and headPivot and TRACKS[state] and not dying then
+		local d = root:PointToObjectSpace(look) - headPivot
+		local flatDist = math.sqrt(d.X * d.X + d.Z * d.Z)
+		if flatDist < 90 * s then
+			wantYaw = math.clamp(math.atan2(-d.X, -d.Z), -style.headLimit, style.headLimit)
+			wantPitch = math.clamp(math.atan2(d.Y, flatDist), -0.6, 0.6)
+		end
+	end
+	local k = math.min(1, dt * style.headSpeed)
+	rig.headYaw += (wantYaw - rig.headYaw) * k
+	rig.headPitch += (wantPitch - rig.headPitch) * k
+
+	-- The jaw: hangs slightly open, gapes when hunting, opens fully to strike.
+	local wantJaw = if dying then 0.6 elseif windup > 0 then 0.4 + windup * 0.6 elseif chasing then 0.75 elseif state == "Stalk" or state == "Watch" then 0.15 else 0.08
+	if trapped then
+		wantJaw = 0.5 + math.sin(t * 25) * 0.4
+	end
+	rig.jaw += (wantJaw - rig.jaw) * math.min(1, dt * 8)
+
+	local rot: { [string]: CFrame } = {}
+	local jitter = if trapped then math.sin(t * 31) * 0.15 else 0
+
+	if rig.kind == "Crawler" then
+		local scuttle = if chasing then 1 else amp
+		local bob = math.abs(math.sin(rig.phase * 2)) * 0.12 * scuttle
+		rot.Hips = CFrame.new(math.sin(rig.phase) * 0.06 * scuttle, bob, 0) * CFrame.Angles(0, 0, math.sin(rig.phase * 2) * 0.05 * scuttle + jitter)
+		if windup > 0 then
+			-- Rears up before it lunges.
+			rot.Hips = rot.Hips * CFrame.new(0, windup * 0.6, 0) * rotX(windup * 0.45)
+		end
+		rot.Tail = CFrame.Angles(math.sin(t * 2.2) * 0.06, math.sin(rig.phase) * 0.18 * scuttle, 0)
+		local headTwitch = if twitching then CFrame.Angles(rig.twitchX, rig.twitchZ, 0) else CFrame.identity
+		rot.Head = CFrame.Angles(rig.headPitch * 0.5, rig.headYaw, 0) * headTwitch
+		local clack = rig.jaw * 0.6 + (if chasing then (math.sin(t * 28) * 0.5 + 0.5) * 0.35 else 0)
+		rot.JawL = CFrame.Angles(0, clack, 0)
+		rot.JawR = CFrame.Angles(0, -clack, 0)
+		for n = 1, 6 do
+			local side = if n % 2 == 1 then -1 else 1
+			local group = (math.floor((n - 1) / 2) + (if side > 0 then 1 else 0)) % 2
+			local p = rig.phase * 2 + group * math.pi
+			local lift = math.max(0, math.sin(p)) * 0.45 * scuttle
+			local sw = math.cos(p) * style.legSwing * scuttle
+			if still and not chasing then
+				-- At rest the legs keep shifting, as if tasting the ground.
+				lift = math.max(0, math.sin(t * 3 + n * 1.9)) * 0.12
+				sw = math.sin(t * 1.3 + n) * 0.08
+			end
+			if dying then
+				lift, sw = 0.9, 0
+			end
+			rot["Leg" .. n] = CFrame.Angles(0, side * sw, side * lift + jitter)
+			rot["Foot" .. n] = CFrame.Angles(0, 0, side * -lift * 0.6 - (if dying then side * 1.2 else 0))
+		end
+		if dying then
+			rot.Hips = CFrame.new(0, -0.9, 0) * CFrame.Angles(0, 0, math.pi * 0.9)
+		end
+	else
+		-- Bipeds: Watcher, Mimic, King.
+		local legA = swing * style.legSwing * amp
+		local bob = math.abs(math.cos(rig.phase)) * 0.12 * amp * s
+		local breathe = math.sin(t * 1.6) * 0.02
+		local lean = if chasing then style.chaseLean else (if still then -0.06 else -0.12 * amp)
+		if windup > 0 then
+			lean += (if attackKind == "Slam" then 0.25 else -0.15) * windup
+		end
+
+		local kneeRest = if style.reverseKnee then 0.55 else -0.12
+		local thighRest = if style.reverseKnee then -0.3 else 0.06
+		local drop = (1 - math.cos(0.3)) * 7.4 * s * (if style.reverseKnee then 1 else 0)
+		rot.Hips = CFrame.new(0, -bob - drop, 0) * CFrame.Angles(0, swing * 0.05 * amp, 0)
+		rot.LegL = rotX(thighRest + legA)
+		rot.LegR = rotX(thighRest - legA)
+		local kneeL = math.max(0, math.sin(rig.phase + 1.3)) * 0.7 * amp
+		local kneeR = math.max(0, math.sin(rig.phase + 1.3 + math.pi)) * 0.7 * amp
+		local kneeSign = if style.reverseKnee then 1 else -1
+		rot.ShinL = rotX(kneeRest + kneeSign * kneeL)
+		rot.ShinR = rotX(kneeRest + kneeSign * kneeR)
+
+		rot.Spine = rotX(lean + breathe + (if twitching then rig.twitchX * 0.3 else 0)) * CFrame.Angles(0, 0, -swing * 0.04 * amp + jitter)
+
+		-- Arms hang and sway; they reach forward when chasing, rise to strike.
+		local armA = swing * style.armSwing * amp
+		-- (A positive X rotation swings a hanging limb forward.)
+		local reach = if chasing and windup == 0 then 0.9 + math.sin(t * 9) * 0.1 else 0
+		local liftArm = if windup > 0 then (if attackKind == "Slam" then 2.9 else 1.9) * windup else 0
+		for _, side in { -1, 1 } do
+			local L = if side < 0 then "L" else "R"
+			local a = (if side < 0 then -armA else armA) + reach + liftArm
+			local splay = side * (0.08 + (if chasing then 0.12 else 0))
+			if trapped then
+				a = math.sin(t * 20 + side) * 0.5
+			end
+			rot["Arm" .. L] = CFrame.Angles(a - lean * 0.6, 0, splay)
+			local elbow = if chasing then 0.5 else 0.15 + math.sin(t * 0.8 + side) * 0.05
+			if windup > 0 then
+				elbow = 0.9 * windup
+			end
+			rot["Fore" .. L] = rotX(elbow)
+		end
+
+		-- The head: follows you, tilts when it watches, snaps when it twitches.
+		local tilt = if still and not chasing then math.sin(t * 0.5) * 0.2 + 0.35 else 0
+		if rig.kind == "Mimic" and (state == "Lure" or still) then
+			tilt = 1.35 -- head lying on its shoulder
+		end
+		local tx = if twitching then rig.twitchX else 0
+		local tz = if twitching then rig.twitchZ else 0
+		local headRot = CFrame.Angles(0, rig.headYaw, 0) * CFrame.Angles(rig.headPitch - lean * 0.7 + tx + jitter, 0, tilt + tz)
+		if rig.kind == "Mimic" then
+			-- The neck bends in an S, and stretches when it hunts.
+			local stretch = if chasing then 0.45 else 0.1
+			rot.Neck1 = CFrame.new(0, stretch * 0.5, 0) * CFrame.Angles(math.sin(t * 1.1) * 0.25 - lean * 0.4, 0, math.sin(t * 0.9) * 0.3)
+			rot.Neck2 = CFrame.new(0, stretch, 0) * CFrame.Angles(-math.sin(t * 1.1) * 0.35, 0, -math.sin(t * 0.9) * 0.45)
+			rot.Head = CFrame.new(0, stretch, 0) * headRot
+		else
+			rot.Head = headRot
+		end
+		rot.Jaw = rotX(-(0.04 + rig.jaw * (if rig.kind == "Mimic" then 1.1 else 0.85)))
+
+		if dying then
+			rot.Hips = CFrame.new(0, -3 * s, 0) * rotX(-1.25)
+			rot.Spine = rotX(-0.3)
+			rot.Head = CFrame.Angles(0.6, 0, 0.9)
+		end
+	end
+
+	-- Bones to rig-space transforms (parents are declared before children).
+	local xform = rig.xform
+	for _, b in rig.bones do
+		local r = rot[b.name] or CFrame.identity
+		local T = CFrame.new(b.pivot) * r * CFrame.new(-b.pivot)
+		if b.parent then
+			T = xform[b.parent] * T
+		end
+		xform[b.name] = T
+	end
+	local cframes = rig.cframes
+	for i, j in rig.joints do
+		cframes[i] = root * xform[j.bone] * j.base
+	end
+	if rig.useBulk then
+		Workspace:BulkMoveTo(rig.parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	else
+		for i, p in rig.parts do
+			p.CFrame = cframes[i]
+		end
+	end
+end
+
+-- The face's current position in rig space (after the last animate), looking
+-- out of the face: for the jumpscare camera.
+function MonsterModels.faceCFrame(rig: Rig): CFrame
+	local head = rig.xform.Head or CFrame.identity
+	return head * rig.face
 end
 
 function MonsterModels.setVisible(rig: Rig, visible: boolean)
@@ -17223,9 +18805,26 @@ function MonsterModels.setVisible(rig: Rig, visible: boolean)
 	end
 end
 
+function MonsterModels.setGlows(rig: Rig, on: boolean)
+	for _, g in rig.glows do
+		g.Enabled = on
+	end
+end
+
 function MonsterModels.setEyeColor(rig: Rig, color: Color3)
+	if rig.eyeColor == color then
+		return
+	end
+	rig.eyeColor = color
 	for _, e in rig.eyes do
 		e.Color = color
+		local light = e:FindFirstChildOfClass("PointLight")
+		if light then
+			light.Color = color
+		end
+	end
+	for _, d in rig.glowDots do
+		d.BackgroundColor3 = color
 	end
 end
 
@@ -17233,7 +18832,7 @@ return MonsterModels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="95">
+        <Item class="ModuleScript" referent="98">
           <Properties>
             <string name="Name">UI</string>
             <string name="Source"><![CDATA[--!strict
@@ -17399,7 +18998,7 @@ return UI
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="96">
+  <Item class="Workspace" referent="99">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
@@ -17407,7 +19006,7 @@ return UI
       <int name="StreamingMinRadius">128</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="Terrain" referent="97">
+    <Item class="Terrain" referent="100">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

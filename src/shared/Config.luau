@@ -162,6 +162,21 @@ Config.Multiplayer = {
 	PingSeconds = 8,
 }
 
+-- The lobby (a second place in the same experience, Lobby.rbxlx). Survivors
+-- board a truck together and are teleported into their own private forest
+-- server. Place ids of 0 mean "find the other place of this experience"
+-- (works when the experience has exactly two places: the lobby and the game).
+Config.Lobby = {
+	MaxPartySize = 6, -- seats per truck (the forest holds 6)
+	Trucks = 4,
+	WaitSeconds = 20, -- countdown after the first survivor boards
+	FullWaitSeconds = 5, -- countdown once every seat is taken
+	GoSeconds = 3, -- after the driver presses GO
+	TeleportRetries = 3,
+	GamePlaceId = 0, -- the forest; 0 = auto
+	LobbyPlaceId = 0, -- the lobby; 0 = auto
+}
+
 -- Scripted story beats. Monster, region and boss content arrives in later
 -- stages; for now these nights announce themselves and set weather.
 export type Milestone = {

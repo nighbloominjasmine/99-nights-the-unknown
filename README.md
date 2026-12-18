@@ -1,4 +1,4 @@
-# 99 Nights: The Unknown — Stages 1 to 8
+# 99 Nights: The Unknown — Stages 1 to 8, plus a lobby
 
 A co-op survival horror game for Roblox.
 
@@ -30,12 +30,18 @@ A co-op survival horror game for Roblox.
   - a loading screen
   - a performance benchmark and a balance check against the real formulas
   - a bug fix for far-away monsters
+- **After Stage 8:**
+  - **scarier monsters:** new skeleton models, heads that turn to stare at you, jumpscares, and a fear vignette with a flickering flashlight
+  - **a lived-in camp and crash site:** a tally board, string lights, a lean-to, firewood, a signpost, a burning engine and more
+  - **a lobby place:** survivors board a truck together (up to 6) and are teleported into their own private forest server
 
 Nothing has been play-tested in Roblox Studio yet (it isn't available where this was built). See **Status** for what that means and what to check first.
 
 ## Open it
 
-**Quickest:** open `99NightsTheUnknown.rbxlx` in Roblox Studio and press **Play**.
+**Quickest:** open `99NightsTheUnknown.rbxlx` in Roblox Studio and press **Play**. That's the forest, the game itself.
+
+**The lobby** is a second file, `Lobby.rbxlx`. Open it the same way to walk around it, but its trucks can't teleport in Studio: teleports only work in a published game. See **The lobby** below for how to publish the two places together.
 
 **For development (live sync):** install [Rojo](https://rojo.space) and its Studio plugin, then run `rojo serve` in this folder and connect from the plugin.
 
@@ -156,7 +162,7 @@ The Debug attributes only work in Studio; live servers ignore them.
 
 ## Checks that run without Studio
 
-`./run-checks.sh` builds the place, type-checks every script against the Roblox API (`luau-lsp`, strict mode), audits the remotes (`tools/audit-remotes.py`), and runs the tests in `tests/`:
+`./run-checks.sh` builds both places (the forest and the lobby), type-checks every script against the Roblox API (`luau-lsp`, strict mode), audits the remotes (`tools/audit-remotes.py`), and runs the tests in `tests/`:
 
 - **Remote audit:** fails the build unless:
   - every client → server remote is connected exactly once, through `Guard.connect`
@@ -212,6 +218,11 @@ The Debug attributes only work in Studio; live servers ignore them.
   - well under 1 ms to plan a night
 
   This covers only the Luau logic. Engine costs (raycasts, replication) need the MicroProfiler in a live server.
+- **Queue.spec:** the lobby's truck rules:
+  - the first in drives; only the driver picks seats (1–6, never below who's aboard; NaN and fractions refused) or presses GO
+  - the countdown starts at the first rider, drops to 5 s when full, and GO never makes it longer
+  - the driver hands over when they leave, and an empty truck resets
+  - nobody boards a full or leaving truck, and a launch fires exactly once
 - **SessionLock.spec:** simulates servers sharing one save:
   - a server hop waits for the old server to release
   - a late save from the old server can't overwrite the new one
@@ -250,6 +261,7 @@ src/shared/            ReplicatedStorage.Shared
   Scaling.luau           how monsters and cold scale over 99 nights (pure Luau, tested)
   SaveData.luau          saved profile shape, defaults and sanitizer (pure Luau, tested)
   SessionLock.luau       DataStore lock rules (pure Luau, tested)
+  Queue.luau             the lobby's truck rules (pure Luau, tested)
   NightPlanner.luau      decides each night (pure Luau, tested)
   TimeUtil.luau          phase → sky clock maths (pure Luau, tested)
   Remotes.luau           the only place remotes are named
@@ -263,6 +275,7 @@ src/server/            ServerScriptService.Server
   Tags.luau              cached tag lists for per-tick lookups
   Damage.luau            every source of player damage goes through here (lets DownedService intercept)
   Stats.luau             gameplay services report what players do here
+  PlaceLinks.luau        finds the other place (lobby <-> forest); used by both places
   Services/MapBuilder        terrain, lake, paths, forest, camp, crash site, village, crates
   Services/DayNightService   authoritative clock
   Services/EventDirector     runs the Unknown Event System each night
@@ -280,6 +293,7 @@ src/server/            ServerScriptService.Server
   Services/ProgressionService  XP, levels, achievements, missions, cosmetics
   Services/MonetizationService  Robux: receipts, game passes, shop requests
   Services/AntiCheatService  server-side movement checks and rubber-banding
+  Services/LobbyLink         "Return to lobby": checks there is a lobby, teleports you
 src/first/             ReplicatedFirst
   Loading.client.luau    loading screen (until save + character are ready)
 src/client/            StarterPlayerScripts.Client
@@ -304,6 +318,19 @@ src/client/            StarterPlayerScripts.Client
   Audio.luau                         plays cues by name through SoundGroups
   Effects.luau                       particle bursts, shockwaves, glows, camera shake
 src/character/Health.server.luau   turns off Roblox's default health regen
+
+lobby.project.json     builds Lobby.rbxlx, the lobby place. It reuses Shared,
+                       the loading screen, Guard/RateLimiter/Security/PlaceLinks,
+                       and the client's UI, Audio and MonsterModels.
+src/lobby/server/      ServerScriptService.Lobby
+  Main.server.luau       startup: build the clearing, then let players in
+  LobbyMap.luau          the clearing, ranger station, boards, trucks, gate, forest
+  LobbyTrucks.luau       boarding, countdowns, seats, and the group teleport
+  LobbyProfile.luau      read-only copy of your level, title and best night
+src/lobby/client/      StarterPlayerScripts.LobbyClient
+  Main.client.luau       sound, remotes, flickering lamps
+  LobbyUI.luau           your card, the truck panel, toasts, the fade to black
+  LobbyWatcher.luau      the Watcher in the tree line
 ```
 
 ## How it works
@@ -430,7 +457,47 @@ All numbers live in `Config.Monsters` and `src/shared/MonsterTypes.luau`. Health
 
 **Night 70** adds an extra Watcher, two extra Crawlers and a guaranteed Mimic. A **Blood Moon** brings 1.5× the monsters.
 
+**How they look and scare (client only, nothing here affects the fight):**
+- **Models** are built from parts on a bone skeleton (`src/client/MonsterModels.luau`):
+  - **Watcher:** about 14 studs tall, black and ribbed, with a skull face, pinpoint eyes in hollow sockets, reverse knees and very long clawed arms.
+  - **Crawler:** a pale spider body with six red eyes, a round toothed mouth and mandibles.
+  - **Mimic:** looks like a survivor in a flannel shirt, until you see the long bent neck, the grin that wraps round its head and the arms that reach the ground.
+  - **Forest King:** bark, moss, antlers, a bone mask and a glowing heart in a hollow chest.
+- **They look at you:** heads turn to follow your camera, they twitch, and jaws open wider as they hunt.
+- **Eyes glow through the dark** (they stay visible in fog) and turn red when a monster chases.
+- **Jumpscare:** when a monster hits you, or a Mimic reveals itself close by, its face fills the screen for under a second with a shout and a shake. There's a 25 s cooldown. You can turn it off in Settings → Comfort.
+- **Fear:** the screen edges darken and pulse, the view narrows slightly, and your flashlight flickers when a hunter is close.
+
 **Spear:** costs 4 wood, 2 stone and 2 fibre. It does 14 damage per hit, every 0.6 s. Bare hands do 4 damage every 0.9 s.
+
+## The lobby
+
+Like many Roblox games, the experience can start in a lobby. Players spawn at a campfire at the edge of the forest, with a ranger station, notice boards, four pickup trucks and a gate where the road disappears into the trees. Sometimes a Watcher stands in the tree line and stares. Each player sees their own, and it vanishes if you look straight at it or walk toward it.
+
+**How the trucks work:**
+1. Walk into a truck's glowing circle (or up its ramp) to get in. You sit on a bench in the back.
+2. The first one in is the **driver**. The driver picks the seats (1–6) or presses **GO NOW**. Everyone can press **LEAVE TRUCK**, or just jump out.
+3. A 20 s countdown starts when the first player gets in. It drops to 5 s when every seat is taken, and to 3 s after GO.
+4. When it ends, everyone in the truck is teleported together into a **new private forest server**. Nobody else can join that server.
+
+The rules are in `src/shared/Queue.luau` and are tested (`tests/Queue.spec.luau`). The server decides everything. The client only asks ("seats", "go", "leave"), and every request is checked. Numbers live in `Config.Lobby`.
+
+The lobby's player list and your card show your **level, title and best night**. They come from your forest save. The lobby reads it once and never writes it.
+
+### Publishing the two places (do this once)
+
+A Roblox *experience* can hold several *places*. The lobby must be the **start place** (where Play takes people), and the forest a second place in the **same** experience.
+
+1. Open `Lobby.rbxlx` in Studio. **File → Publish to Roblox**, and create a new experience (for example "99 Nights: The Unknown"). This becomes the start place.
+2. Open `99NightsTheUnknown.rbxlx`. **File → Publish to Roblox As…**, pick the **same experience**, and publish it as a **new place** in it. (If Studio only offers to overwrite, add an empty place first in the Creator Dashboard: your experience → Places → Add, then overwrite that one.)
+3. In **Game Settings** (or the Creator Dashboard), for each place:
+   - **Forest:** Max Players **6**.
+   - **Lobby:** Max Players around **20–30**.
+4. Optional: in **Game Settings → Security**, turn on **Enable Studio Access to API Services** if you want saves to work while testing in Studio. Teleports between places of your own experience need no extra setting.
+
+**Finding the forest:** with exactly two places in the experience, the lobby finds the forest by itself, and the forest finds the lobby. If you add more places, set `Config.Lobby.GamePlaceId` and `LobbyPlaceId` to the right place ids (the number in each place's URL).
+
+**Test it:** play the published game from the Roblox website or app, not from Studio. In Studio the truck counts down and then tells you that teleports don't work there.
 
 ## The Unknown Event System
 
@@ -482,8 +549,10 @@ Each dawn, `NightPlanner` decides the coming night: whether there's an event and
 
 **Settings (O / L1 / gear button):**
 - **Sound:** volume for Master, Music, Effects & creatures, Ambience and Interface, adjusted with sliders (drag) or the – / + buttons (gamepad).
-- **Comfort:** camera shake on/off, reduce flashing (lightning and damage flash at 30–40%), fewer particles, and interface size from 80% to 125%.
+- **Comfort:** camera shake on/off, reduce flashing (lightning and damage flash at 30–40%), jumpscares on/off, fewer particles, and interface size from 80% to 125%.
 - **Controls:** a list for the device you're using.
+
+**Return to lobby** sits in the Settings header. It appears only in the published game, when the experience has a lobby place. Press it twice to confirm. Your progress is saved as you leave, like any other way of leaving.
 
 Settings apply instantly. They're sent to the server about 1.5 s after the last change, where they are sanitized (5% steps, clamped) and saved with your profile.
 
@@ -580,11 +649,12 @@ Beam colours change only the colour, never brightness or range.
 - the sound cue table: bundled fallbacks exist, and `Config.Sounds` and the cue list match one to one (`SoundCues.spec`)
 - the shop's fairness rules and exactly-once receipt granting (`Shop.spec`)
 - the movement checks and strike scores, including what must not be flagged (`Security.spec`)
-- the remote audit (every client remote guarded, once)
+- the remote audit (every client remote guarded, once), across both places
+- the lobby's truck rules (`Queue.spec`)
 - the balance promises (`Balance.spec`) and the per-tick logic cost (`Bench.spec`)
 - the settings sanitizer (`Progression.spec`)
 - strict type-checking of every script against the Roblox API
-- the place build
+- both place builds (forest and lobby)
 
 **Written but not yet play-tested in Studio** (no Studio in the build environment):
 - Stage 1: the map's look, lighting balance and survival tuning
@@ -619,6 +689,16 @@ Beam colours change only the colour, never brightness or range.
   - memory and instance counts
   - how streaming feels at the map edges
   - the loading screen on a slow phone
+- **After Stage 8 (not seen in Studio yet):**
+  - **the new monster models:** checked only in a rough shape render made outside Roblox. Real lighting, sizes on screen and the head-turning need a look in Studio.
+  - **jumpscares and fear effects:** timing and how strong they feel
+  - **the camp and crash-site props:** they sit on the terrain by raycast, so some may float or sink a little
+  - **the lobby:**
+    - the map's look and lighting
+    - trucks: seating players with `Seat:Sit`, stepping off, pads
+    - the panel on phone and gamepad
+    - **the teleport** (it can only run in a published game with two places)
+    - the TeleportOptions property names: Roblox has renamed these before, so the code tries the current way and falls back to `ReserveServer`. Check the Output for `[LobbyTrucks]` warnings on the first live test.
 - Stage 5 against real DataStores:
   - real save/load timing, and lock hand-over between two live servers
   - the shutdown save
@@ -632,7 +712,8 @@ Beam colours change only the colour, never brightness or range.
 - **Tools and the Spear work from the backpack:** owning one is enough; nothing is held in hand yet.
 - **Downed is a physics collapse, not an animation:** the body tips over. A proper crawl or lying animation needs an animation asset.
 - **Gamepad UI navigation is untested:** the TEAM and trade windows use ordinary buttons, which Roblox's gamepad selection should reach, but this hasn't been tried.
-- **Parties don't follow you between servers:** they last for one server. Joining friends works through Roblox's own Join and Invite. Cross-server parties would need TeleportService and a lobby place.
+- **Parties don't follow you between servers:** they last for one server. To play together, get in the same lobby truck; it takes the whole group to one forest server. Joining friends also works through Roblox's own Join and Invite. Truck groups aren't turned into an in-game party automatically.
+- **A private forest server can't be rejoined:** if you leave a truck's forest server, you can't get back into that same run; take a new truck. Nobody else can join a group's server mid-run either.
 - **Monster pathfinding is local steering, not PathfindingService:** cheap and fine in the open forest, but a monster can get stuck behind a long cliff or lake edge until its target moves.
 - **The run isn't saved:** camp, storage, structures, survivors and backpacks last for one server's run. Only the player profile (progression) persists. Saving a whole run would need reserved or private servers keyed to the run; that's a possible later addition.
 - **Nothing is on sale until you add ids:** every product and pass id in `Config.Monetization` is `0`, because only you can create them in the Creator Dashboard.
@@ -652,6 +733,6 @@ All eight build stages are written. Before launch:
 1. **Play-test in Studio** using the checklist under *Testing in Studio*. Fix what feels wrong (tuning lives in `Config`), and rerun `./run-checks.sh` after each change.
 2. **Audition the audio:** listen to each id in `Config.Sounds` and swap any that don't fit.
 3. **Set up the shop:** create the products and pass and paste their ids into `Config.Monetization`.
-4. **Set Max Players to 6** in Game Settings, turn on API Services, and publish a private test place.
+4. **Publish both places** as described under *The lobby*: the lobby as the start place, the forest as a second place, with Max Players 6 for the forest. Turn on API Services.
 5. **Run a live server with friends:** watch the `PerfReport` timings and the `[Security]` log for false positives, and tune `Config.Security` if needed.
 6. **Art and animation:** player swing and downed animations, NPC idles, and custom meshes, if you want visuals beyond the procedural ones.

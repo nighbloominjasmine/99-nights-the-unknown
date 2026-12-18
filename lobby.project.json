@@ -1,0 +1,128 @@
+{
+  "name": "99NightsLobby",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      }
+    },
+    "ReplicatedFirst": {
+      "Loading": {
+        "$path": "src/first/Loading.client.luau"
+      }
+    },
+    "ServerScriptService": {
+      "Lobby": {
+        "$path": "src/lobby/server",
+        "Guard": {
+          "$path": "src/server/Guard.luau"
+        },
+        "RateLimiter": {
+          "$path": "src/server/RateLimiter.luau"
+        },
+        "Security": {
+          "$path": "src/server/Security.luau"
+        },
+        "PlaceLinks": {
+          "$path": "src/server/PlaceLinks.luau"
+        }
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "LobbyClient": {
+          "$path": "src/lobby/client",
+          "UI": {
+            "$path": "src/client/UI.luau"
+          },
+          "Audio": {
+            "$path": "src/client/Audio.luau"
+          },
+          "MonsterModels": {
+            "$path": "src/client/MonsterModels.luau"
+          }
+        }
+      }
+    },
+    "Players": {
+      "$properties": {
+        "CharacterAutoLoads": false,
+        "RespawnTime": 3
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false
+      },
+      "Terrain": {
+        "$className": "Terrain",
+        "$properties": {
+          "Decoration": true
+        }
+      }
+    },
+    "SoundService": {
+      "Ambience": {
+        "$className": "SoundGroup",
+        "$properties": {
+          "Volume": 0.8
+        }
+      },
+      "SFX": {
+        "$className": "SoundGroup",
+        "$properties": {
+          "Volume": 1
+        }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Future",
+        "GlobalShadows": true,
+        "Brightness": 1.2,
+        "ClockTime": 0.3,
+        "ExposureCompensation": 0.4,
+        "Ambient": [0.04, 0.04, 0.06],
+        "OutdoorAmbient": [0.16, 0.18, 0.26],
+        "EnvironmentDiffuseScale": 0.4,
+        "EnvironmentSpecularScale": 0.6,
+        "ShadowSoftness": 0.3
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.42,
+          "Offset": 0.05,
+          "Color": [0.16, 0.18, 0.24],
+          "Decay": [0.08, 0.09, 0.12],
+          "Haze": 2.2,
+          "Glare": 0
+        }
+      },
+      "Grade": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Contrast": 0.12,
+          "Saturation": -0.25,
+          "TintColor": [0.88, 0.9, 1.0]
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.8,
+          "Size": 24,
+          "Threshold": 1.2
+        }
+      },
+      "Sky": {
+        "$className": "Sky",
+        "$properties": {
+          "StarCount": 4000,
+          "MoonAngularSize": 16
+        }
+      }
+    }
+  }
+}

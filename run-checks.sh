@@ -6,7 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rojo sourcemap default.project.json -o sourcemap.json
 rojo build default.project.json -o 99NightsTheUnknown.rbxlx
-luau-lsp analyze --definitions="${ROBLOX_DEFS:?set ROBLOX_DEFS}" --sourcemap=sourcemap.json src
+luau-lsp analyze --definitions="${ROBLOX_DEFS:?set ROBLOX_DEFS}" --sourcemap=sourcemap.json src/shared src/server src/client src/character src/first
+# The lobby is a second place with its own project file.
+rojo sourcemap lobby.project.json -o lobby-sourcemap.json
+rojo build lobby.project.json -o Lobby.rbxlx
+luau-lsp analyze --definitions="${ROBLOX_DEFS}" --sourcemap=lobby-sourcemap.json src/lobby
 python3 tools/audit-remotes.py
 luau tests/NightPlanner.spec.luau
 luau tests/TimeUtil.spec.luau
@@ -21,4 +25,5 @@ luau tests/Security.spec.luau
 luau tests/Balance.spec.luau
 luau tests/Bench.spec.luau
 luau tests/SessionLock.spec.luau
+luau tests/Queue.spec.luau
 echo "All checks passed."

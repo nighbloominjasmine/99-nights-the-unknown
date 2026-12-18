@@ -9,6 +9,14 @@
 -- something is hunting *you*. It also shows a health bar for the King, and
 -- for any monster you are fighting, and voices each monster (breathing,
 -- skittering, whispers, screams on spotting you, the King's footsteps).
+--
+-- Horror on top of that (all client-side and cosmetic):
+--   * a jumpscare when a monster hits you or a Mimic unmasks right next to
+--     you: its face fills the screen for a moment, screaming (can be turned
+--     off in Settings > Comfort)
+--   * a dark vignette that pulses with the heartbeat, and the view narrowing,
+--     while something hunts you
+--   * your flashlight flickers when something is close
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -52,6 +60,33 @@ local heartbeat: Audio.Loop
 local fear = 0
 local bossNear = false
 
+-- Comfort settings (SettingsController).
+local jumpscaresOn = true
+local reduceFlashing = false
+
+-- Jumpscare: a monster's face in a full-screen ViewportFrame.
+local SCARE_HOLD = 0.7
+local SCARE_FADE = 0.3
+local SCARE_COOLDOWN = 25
+local scareGui: ScreenGui
+local scareView: ViewportFrame
+local scareCam: Camera
+local scareFlash: Frame
+local scareRig: MonsterModels.Rig? = nil
+local scareStart = 0
+local nextScare = 0
+
+-- Fear vignette: four dark gradient edges.
+local vignette: { Frame } = {}
+local baseFov = 70
+
+-- Flashlight flicker.
+local flashLight: SpotLight? = nil
+local flashBase = 3.2
+local flickerUntil = 0
+local nextFlicker = 0
+local nearestHunter = math.huge
+
 local bossGui: ScreenGui
 local bossFrame: Frame
 local bossFill: Frame
@@ -91,6 +126,7 @@ local function applyTransparency(v: Visual, hidden: boolean)
 		return
 	end
 	v.shown = extra
+	MonsterModels.setGlows(v.rig, extra < 0.6)
 	for part, base in v.baseTransparency do
 		part.Transparency = base + (1 - base) * extra
 	end
@@ -109,6 +145,7 @@ local function add(root: Instance)
 		end
 	end
 	rig.model.Parent = visualFolder
+	rig.useBulk = true
 	local v: Visual = {
 		root = root,
 		rig = rig,
@@ -241,6 +278,207 @@ local function updateBossBar(focus: Visual?)
 	bossFrame.Visible = true
 end
 
+------------------------------------------------------------------------------
+-- Horror: jumpscare, vignette, flicker
+------------------------------------------------------------------------------
+
+function MonsterController.setComfort(jumpscares: boolean, lessFlashing: boolean)
+	jumpscaresOn = jumpscares
+	reduceFlashing = lessFlashing
+end
+
+local function buildScare()
+	scareGui = UI.make("ScreenGui", {
+		Name = "Jumpscare",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 50,
+		Enabled = false,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	scareView = UI.make("ViewportFrame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0,
+		Ambient = Color3.fromRGB(70, 52, 52),
+		LightColor = Color3.fromRGB(255, 110, 90),
+		LightDirection = Vector3.new(-0.3, 1, 0.5), -- lit from below
+		Parent = scareGui,
+	})
+	scareCam = Instance.new("Camera")
+	scareCam.FieldOfView = 70
+	scareCam.Parent = scareView
+	scareView.CurrentCamera = scareCam
+	scareFlash = UI.make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(150, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Parent = scareGui,
+	})
+end
+
+local function jumpscare(kind: string)
+	local now = os.clock()
+	if not jumpscaresOn or now < nextScare or scareRig ~= nil then
+		return
+	end
+	nextScare = now + SCARE_COOLDOWN
+	local rig = MonsterModels.build(kind, 1)
+	rig.model.Parent = scareView
+	scareRig = rig
+	scareStart = now
+	scareView.ImageTransparency = 0
+	scareView.BackgroundTransparency = 0
+	scareFlash.BackgroundTransparency = if reduceFlashing then 0.85 else 0.35
+	scareGui.Enabled = true
+	Audio.play(SHOUT[kind] or "WatcherScream", nil, 1)
+	Effects.shake(0.7, 0.45)
+end
+
+local function updateScare(dt: number, t: number)
+	local rig = scareRig
+	if not rig then
+		return
+	end
+	local e = os.clock() - scareStart
+	if e >= SCARE_HOLD + SCARE_FADE then
+		rig.model:Destroy()
+		scareRig = nil
+		scareGui.Enabled = false
+		return
+	end
+	MonsterModels.animate(rig, CFrame.identity, "Windup", 0, 1, "", dt, t, scareCam.CFrame.Position)
+	local face = MonsterModels.faceCFrame(rig)
+	local p = math.clamp(e / 0.3, 0, 1)
+	local ease = 1 - (1 - p) ^ 3
+	local dist = rig.faceSize * (2.8 - 1.9 * ease)
+	local j = rig.faceSize * 0.05 * (1 - math.clamp(e / SCARE_HOLD, 0, 1) * 0.5)
+	local jitter = Vector3.new((math.random() - 0.5) * j, (math.random() - 0.5) * j, 0)
+	scareCam.CFrame = CFrame.lookAt(face.Position + face.LookVector * dist + jitter, face.Position)
+	scareFlash.BackgroundTransparency = math.min(1, scareFlash.BackgroundTransparency + dt * 3)
+	if e > SCARE_HOLD then
+		local f = (e - SCARE_HOLD) / SCARE_FADE
+		scareView.ImageTransparency = f
+		scareView.BackgroundTransparency = f
+	end
+end
+
+local function buildVignette()
+	local gui = UI.make("ScreenGui", {
+		Name = "FearVignette",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 2,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	-- The gradient's rotation puts its dark end against the screen edge.
+	local edges: { { pos: UDim2, size: UDim2, rotation: number } } = {
+		{ pos = UDim2.fromScale(0, 0), size = UDim2.fromScale(1, 0.4), rotation = 90 },
+		{ pos = UDim2.fromScale(0, 0.6), size = UDim2.fromScale(1, 0.4), rotation = -90 },
+		{ pos = UDim2.fromScale(0, 0), size = UDim2.fromScale(0.35, 1), rotation = 0 },
+		{ pos = UDim2.fromScale(0.65, 0), size = UDim2.fromScale(0.35, 1), rotation = 180 },
+	}
+	for _, e in edges do
+		local f = UI.make("Frame", {
+			Position = e.pos,
+			Size = e.size,
+			BackgroundColor3 = Color3.fromRGB(10, 0, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Parent = gui,
+		})
+		local g = Instance.new("UIGradient")
+		g.Rotation = e.rotation
+		g.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.55, 0.75),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		g.Parent = f
+		table.insert(vignette, f)
+	end
+end
+
+-- The local player's flashlight (SurvivalService puts it on the head).
+local function findFlashlight(): SpotLight?
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	local attachment = head and head:FindFirstChild("FlashlightAttachment")
+	local light = attachment and attachment:FindFirstChild("Flashlight")
+	return if light and light:IsA("SpotLight") then light else nil
+end
+
+local function updateHorror(t: number)
+	local now = os.clock()
+	-- Vignette pulses with the heartbeat (which speeds up with fear).
+	local beat = math.max(0, math.sin(t * math.pi * 2 * (1.1 + fear * 0.9))) ^ 6
+	local strength = math.clamp(fear * (0.62 + beat * 0.25), 0, 0.9)
+	for _, f in vignette do
+		f.BackgroundTransparency = 1 - strength
+	end
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera.FieldOfView = baseFov - fear * 7
+	end
+
+	-- Flashlight flicker when something is close or hunting you.
+	if not flashLight or not flashLight.Parent then
+		flashLight = findFlashlight()
+		if flashLight then
+			flashBase = flashLight.Brightness
+		end
+	end
+	local light = flashLight
+	if not light then
+		return
+	end
+	local danger = math.max(fear, math.clamp(1 - nearestHunter / 30, 0, 1))
+	if danger > 0.35 and light.Enabled then
+		if now >= nextFlicker then
+			flickerUntil = now + 0.04 + math.random() * 0.1
+			nextFlicker = now + (0.08 + math.random() * 0.7) * (1.3 - danger)
+		end
+		light.Brightness = if now < flickerUntil then flashBase * (0.05 + math.random() * 0.35) else flashBase
+	elseif light.Brightness ~= flashBase then
+		light.Brightness = flashBase
+	end
+end
+
+local function watchCharacter(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not humanoid then
+		return
+	end
+	flashLight = nil
+	local last = humanoid.Health
+	humanoid.HealthChanged:Connect(function(health: number)
+		local lost = last - health
+		last = health
+		if lost < 2 then
+			return
+		end
+		-- Hit by a monster? Find the one right next to me.
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not root then
+			return
+		end
+		local best: Visual? = nil
+		local bestDist = math.huge
+		for monsterRoot, v in visuals do
+			local reach = (if v.rig.kind == "King" then 32 else 14) * v.rig.scale
+			local d = (monsterRoot.Position - root.Position).Magnitude
+			local state = v.state
+			if d < reach and d < bestDist and v.fade < 0.5 and state ~= "Dying" and state ~= "Leaving" and monsterRoot:GetAttribute("Revealed") ~= false then
+				best, bestDist = v, d
+			end
+		end
+		if best then
+			jumpscare(best.rig.kind)
+		end
+	end)
+end
+
 local function step(dt: number)
 	local camera = Workspace.CurrentCamera
 	local character = player.Character
@@ -252,6 +490,7 @@ local function step(dt: number)
 	local hunted = 0
 	local focus: Visual? = nil
 	local focusDist = math.huge
+	local closest = math.huge
 
 	for root, v in visuals do
 		if not root.Parent then
@@ -303,6 +542,9 @@ local function step(dt: number)
 			Audio.play("MimicReveal", root)
 			Effects.burst("smoke", root.Position, nil, 0.6)
 			v.nextShout = now + SHOUT_COOLDOWN
+			if distance < 20 then
+				jumpscare("Mimic")
+			end
 		end
 		v.revealed = not hidden
 		local quiet = state == "Dying" or state == "Leaving"
@@ -341,13 +583,17 @@ local function step(dt: number)
 		v.animAccum += dt
 		local interval = if distance < LOD_NEAR then 0 else 1 / 30
 		if distance < ANIMATE_DISTANCE and not hidden and v.animAccum >= interval then
-			MonsterModels.animate(v.rig, v.cf, state, attrNumber(root, "Speed", 0), windupProgress(root, kind), attrString(root, "AttackKind", ""), math.min(v.animAccum, 0.25), t)
+			local look = if camera then camera.CFrame.Position else nil
+			MonsterModels.animate(v.rig, v.cf, state, attrNumber(root, "Speed", 0), windupProgress(root, kind), attrString(root, "AttackKind", ""), math.min(v.animAccum, 0.25), t, look)
 			v.animAccum = 0
 		end
 
 		-- Is it after me?
 		if root:GetAttribute("TargetUserId") == player.UserId and HUNTING[state] and not hidden then
 			hunted = math.max(hunted, math.clamp(1 - distance / 70, 0, 1))
+		end
+		if not hidden and not quiet and distance < closest then
+			closest = distance
 		end
 
 		-- Health bar: the King always (when near), otherwise what I'm fighting.
@@ -372,6 +618,10 @@ local function step(dt: number)
 	end
 	heartbeat:setVolume(if fear > 0.05 then fear else 0)
 	heartbeat:setSpeed(0.9 + fear * 0.5)
+
+	nearestHunter = closest
+	updateHorror(t)
+	updateScare(dt, t)
 end
 
 function MonsterController.init()
@@ -386,6 +636,12 @@ function MonsterController.init()
 	heartbeat = Audio.loop("Heartbeat")
 
 	buildBossBar()
+	buildScare()
+	buildVignette()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		baseFov = camera.FieldOfView
+	end
 end
 
 function MonsterController.start()
@@ -398,6 +654,10 @@ function MonsterController.start()
 		folder.ChildRemoved:Connect(removeVisual)
 	end)
 	RunService:BindToRenderStep("MonsterVisuals", Enum.RenderPriority.Camera.Value + 1, step)
+	if player.Character then
+		task.spawn(watchCharacter, player.Character)
+	end
+	player.CharacterAdded:Connect(watchCharacter)
 end
 
 return MonsterController

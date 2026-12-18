@@ -67,6 +67,17 @@ local function setCampPower(on: boolean)
 			end
 		end
 	end
+	-- The camp's string lights and lantern (MapBuilder tags them CampBulb).
+	for _, bulb in CollectionService:GetTagged("CampBulb") do
+		if bulb:IsA("BasePart") then
+			bulb.Material = if on then Enum.Material.Neon else Enum.Material.Glass
+			bulb.Color = if on then Color3.fromRGB(255, 196, 120) else Color3.fromRGB(60, 56, 50)
+			local light = bulb:FindFirstChildOfClass("PointLight")
+			if light then
+				light.Enabled = on
+			end
+		end
+	end
 end
 
 local outageConn: RBXScriptConnection? = nil
