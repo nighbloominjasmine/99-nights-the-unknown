@@ -13,6 +13,9 @@ SaveData.Version = 1
 -- Where profiles live. The forest's DataService reads and writes them; the
 -- lobby only reads them (to show your level), so both use these.
 SaveData.StoreName = "PlayerProfiles_v1"
+-- The furthest night reached, per player (an OrderedDataStore): the forest
+-- writes it, the lobby's board reads it.
+SaveData.LeaderboardName = "BestNight_v1"
 function SaveData.keyFor(userId: number): string
 	return "player_" .. userId
 end

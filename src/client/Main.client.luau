@@ -30,6 +30,8 @@ local SoundscapeController = require(Controllers.SoundscapeController)
 local FeedbackController = require(Controllers.FeedbackController)
 local SettingsController = require(Controllers.SettingsController)
 local ShopController = require(Controllers.ShopController)
+local PoseController = require(Controllers.PoseController)
+local ScareController = require(Controllers.ScareController)
 
 local all = {
 	AtmosphereController,
@@ -48,6 +50,8 @@ local all = {
 	FeedbackController,
 	SettingsController,
 	ShopController,
+	PoseController,
+	ScareController,
 }
 
 for _, controller in all do

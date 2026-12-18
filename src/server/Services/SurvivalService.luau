@@ -188,7 +188,7 @@ local function step(dt: number)
 				state.exhausted = false
 			end
 		end
-		local speed = if isDown then 0 elseif sprinting then S.SprintSpeed else S.WalkSpeed
+		local speed = if isDown then Config.Multiplayer.DownedCrawlSpeed elseif sprinting then S.SprintSpeed else S.WalkSpeed
 		if humanoid.WalkSpeed ~= speed then
 			humanoid.WalkSpeed = speed
 		end

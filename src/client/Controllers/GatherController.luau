@@ -22,6 +22,7 @@ local InventoryClient = require(script.Parent.InventoryClient)
 local Audio = require(script.Parent.Parent.Audio)
 local UI = require(script.Parent.Parent.UI)
 local MonsterController = require(script.Parent.MonsterController)
+local PoseController = require(script.Parent.PoseController)
 local MonsterTypes = require(Shared.MonsterTypes)
 
 local GatherController = {}
@@ -252,6 +253,7 @@ function GatherController.start()
 					lastSent = now
 					attackRemote:FireServer(target)
 					MonsterController.noteHit(target :: BasePart)
+					PoseController.predictSwing("Monster")
 					Audio.play("Swing", nil, 0.8)
 				end
 			else
@@ -259,6 +261,7 @@ function GatherController.start()
 				if now - lastSent >= interval then
 					lastSent = now
 					gatherRemote:FireServer(target)
+					PoseController.predictSwing(targetKind)
 				end
 			end
 		end

@@ -15,6 +15,8 @@ local Missions = require(Shared.Missions)
 local Progression = require(Shared.Progression)
 local SaveData = require(Shared.SaveData)
 
+local Leaderboard = require(script.Parent.Leaderboard)
+
 local LobbyProfile = {}
 
 local KNOWN: SaveData.Known = {
@@ -69,6 +71,11 @@ local function load(player: Player)
 	player:SetAttribute("Level", level)
 	player:SetAttribute("Title", if title and title.text then title.text else "")
 	player:SetAttribute("BestNight", profile.stats.BestNight or 0)
+	-- Saves from before the board existed still get on it. The value comes
+	-- from the server-side save, never from the client.
+	if (profile.stats.BestNight or 0) > 0 then
+		Leaderboard.submit(player.UserId, profile.stats.BestNight)
+	end
 	player:SetAttribute("DataLoaded", true) -- lifts the loading screen
 end
 

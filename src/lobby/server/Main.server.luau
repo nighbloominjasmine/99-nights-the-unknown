@@ -8,6 +8,8 @@ local Players = game:GetService("Players")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Remotes = require(Shared.Remotes)
 
+local Leaderboard = require(script.Parent.Leaderboard)
+local LobbyBoard = require(script.Parent.LobbyBoard)
 local LobbyMap = require(script.Parent.LobbyMap)
 local LobbyProfile = require(script.Parent.LobbyProfile)
 local LobbyTrucks = require(script.Parent.LobbyTrucks)
@@ -25,6 +27,8 @@ Remotes.init("lobby")
 local info = LobbyMap.build()
 LobbyProfile.start()
 LobbyTrucks.start(info.trucks)
+LobbyBoard.start()
+Leaderboard.start()
 
 Players.CharacterAutoLoads = true
 for _, player in Players:GetPlayers() do

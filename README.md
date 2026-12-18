@@ -34,6 +34,12 @@ A co-op survival horror game for Roblox.
   - **scarier monsters:** new skeleton models, heads that turn to stare at you, jumpscares, and a fear vignette with a flickering flashlight
   - **a lived-in camp and crash site:** a tally board, string lights, a lean-to, firewood, a signpost, a burning engine and more
   - **a lobby place:** survivors board a truck together (up to 6) and are teleported into their own private forest server
+- **Round 2 after Stage 8:**
+  - **tools in hand:** your axe, pickaxe or spear shows in your right hand, and every chop, mine, stab or punch swings your arm. Everyone sees it.
+  - **a real downed pose:** when you're downed you lie face down and crawl slowly, instead of the body falling over
+  - **truck crews become a party:** everyone who came in the same lobby truck starts the forest in one party
+  - **a best-night leaderboard:** a board in the lobby shows the top 10 longest runs of all players
+  - **scares in the forest:** at night, away from camp, something rustles behind you, a voice whispers your name, eyes shine in the dark, or your flashlight dies for a moment
 
 Nothing has been play-tested in Roblox Studio yet (it isn't available where this was built). See **Status** for what that means and what to check first.
 
@@ -138,6 +144,10 @@ The Debug attributes only work in Studio; live servers ignore them.
   - **Persistence:** stop the test, play again, and check your level, stats and equipped looks are back.
   - **Two clients:** level and title appear on teammates' tags and in the TEAM list.
   - **Rejoining the same server** within 15 minutes gives your backpack back.
+- **Round 2 (after Stage 8):**
+  - **Tools in hand:** craft a Stone Axe. It shows in your right hand. Chop a tree: the arm swings down. Do the same with a pickaxe on a rock and a spear on a monster. With 2 clients, check that the other player sees your tool and your swing.
+  - **Downed pose:** get downed. You lie face down, can crawl slowly (about 2.5 studs/s), and can't jump. Your teammate sees you lying, and your limbs don't block them. Revive: you stand up straight again.
+  - **Scares:** set `DebugSkipPhase` to reach night, then walk 60+ studs out of camp. Within about 1.5–3 minutes something should happen (a rustle behind you, a whisper with your name, eyes ahead, or the flashlight dying). They never happen in camp, in the day, or while downed. To wait less, lower `GAP` at the top of `ScareController.luau` while testing.
 - **Stage 2, with 2+ players (Studio → Test → Clients and Servers):**
   - Camp storage is shared.
   - A teammate can't dismantle your structure while you're in the game.
@@ -174,6 +184,7 @@ The Debug attributes only work in Studio; live servers ignore them.
 - **Inventory.spec:** slots and stacking, capacity limits, bad amounts (negative, NaN, fractions), and all-or-nothing costs.
 - **Party.spec:**
   - invites, expiry, leader-only invites, the size limit, kicking, leader hand-over, dissolving, and moving between parties
+  - `Party.group` (used for truck crews): a full party refuses, and a player already in a party moves over cleanly
   - 20,000 random operations that must leave every party valid
 - **Trade.spec:**
   - offer checks (own the items, no negative, fractional or NaN amounts, at most 8 kinds of item)
@@ -223,6 +234,10 @@ The Debug attributes only work in Studio; live servers ignore them.
   - the countdown starts at the first rider, drops to 5 s when full, and GO never makes it longer
   - the driver hands over when they leave, and an empty truck resets
   - nobody boards a full or leaving truck, and a launch fires exactly once
+- **Held.spec:** which tool is in your hand:
+  - the right tool for each action (axe for trees, pickaxe for rocks, spear for monsters; bare hands when you don't have it)
+  - what you hold when idle, and that you keep your tool until it leaves your backpack
+  - the swing pose starts and ends at rest, and never goes past its limits
 - **SessionLock.spec:** simulates servers sharing one save:
   - a server hop waits for the old server to release
   - a late save from the old server can't overwrite the new one
@@ -262,6 +277,7 @@ src/shared/            ReplicatedStorage.Shared
   SaveData.luau          saved profile shape, defaults and sanitizer (pure Luau, tested)
   SessionLock.luau       DataStore lock rules (pure Luau, tested)
   Queue.luau             the lobby's truck rules (pure Luau, tested)
+  Held.luau              which tool is in hand, and the swing pose (pure Luau, tested)
   NightPlanner.luau      decides each night (pure Luau, tested)
   TimeUtil.luau          phase → sky clock maths (pure Luau, tested)
   Remotes.luau           the only place remotes are named
@@ -276,6 +292,7 @@ src/server/            ServerScriptService.Server
   Damage.luau            every source of player damage goes through here (lets DownedService intercept)
   Stats.luau             gameplay services report what players do here
   PlaceLinks.luau        finds the other place (lobby <-> forest); used by both places
+  Leaderboard.luau       the best-night board (OrderedDataStore); used by both places
   Services/MapBuilder        terrain, lake, paths, forest, camp, crash site, village, crates
   Services/DayNightService   authoritative clock
   Services/EventDirector     runs the Unknown Event System each night
@@ -294,6 +311,7 @@ src/server/            ServerScriptService.Server
   Services/MonetizationService  Robux: receipts, game passes, shop requests
   Services/AntiCheatService  server-side movement checks and rubber-banding
   Services/LobbyLink         "Return to lobby": checks there is a lobby, teleports you
+  Services/HeldItemService   which tool each player holds, and when they swing (server decides)
 src/first/             ReplicatedFirst
   Loading.client.luau    loading screen (until save + character are ready)
 src/client/            StarterPlayerScripts.Client
@@ -315,6 +333,8 @@ src/client/            StarterPlayerScripts.Client
   Controllers/FeedbackController     damage flash, low-health pulse, cold breath, UI sounds
   Controllers/SettingsController     Settings window; applies and saves settings
   Controllers/ShopController         SHOP window (display only; the server grants)
+  Controllers/PoseController         tools in hand, arm swings, the downed lying pose
+  Controllers/ScareController        night scares away from camp (client only, harmless)
   Audio.luau                         plays cues by name through SoundGroups
   Effects.luau                       particle bursts, shockwaves, glows, camera shake
 src/character/Health.server.luau   turns off Roblox's default health regen
@@ -327,6 +347,7 @@ src/lobby/server/      ServerScriptService.Lobby
   LobbyMap.luau          the clearing, ranger station, boards, trucks, gate, forest
   LobbyTrucks.luau       boarding, countdowns, seats, and the group teleport
   LobbyProfile.luau      read-only copy of your level, title and best night
+  LobbyBoard.luau        the "longest nights" top-10 board
 src/lobby/client/      StarterPlayerScripts.LobbyClient
   Main.client.luau       sound, remotes, flickering lamps
   LobbyUI.luau           your card, the truck panel, toasts, the fade to black
@@ -426,7 +447,9 @@ src/lobby/client/      StarterPlayerScripts.LobbyClient
   - Monsters ignore downed players.
   - Alone, you can patch yourself up with a Bandage after 10 s (once per night, 25% health), or give up.
   - Falling into the void or reset still kill instantly.
+- **Downed pose:** you lie face down and crawl at 2.5 studs/s. You can't jump, and you can move only 30 studs from where you fell. Your arms, legs and body don't collide (a collision group), so a lying player isn't a step or a wall. The invisible root part still collides, so you can't crawl through walls.
 - **Parties** (up to 6): the leader invites, and invites expire after 60 s.
+  - Everyone who came in the same lobby truck starts in one party automatically.
   - Teammates get name tags with health and distance, visible through the trees, plus a health list on the left.
   - If the leader leaves, the longest-standing member takes over.
 - **Pings:** mark a spot up to 400 studs away for 8 s. Only your party sees it; if you have no party, everyone does.
@@ -468,6 +491,14 @@ All numbers live in `Config.Monsters` and `src/shared/MonsterTypes.luau`. Health
 - **Jumpscare:** when a monster hits you, or a Mimic reveals itself close by, its face fills the screen for under a second with a shout and a shake. There's a 25 s cooldown. You can turn it off in Settings → Comfort.
 - **Fear:** the screen edges darken and pulse, the view narrows slightly, and your flashlight flickers when a hunter is close.
 
+**Scares in the forest (client only, they can't hurt you):** at night, more than 55 studs from camp, one small scare happens every 70–160 s, never the same twice in a row:
+- something rustles in the bushes right behind you, and stops when you turn round
+- a voice from the trees whispers your name, then "...over here..." (a subtitle shows it)
+- two eyes shine 45–65 studs ahead and blink out when you look straight at them
+- your flashlight dies for about 1.6 s (with *Reduce flashing* on, it only dims)
+
+**Tools in hand:** the server decides what you hold and when you swing (`HeldItemService`). It sets attributes on your character, and every client draws the tool and the swing (`PoseController`). Your own swing starts at once on your screen; the server's echo doesn't play it twice.
+
 **Spear:** costs 4 wood, 2 stone and 2 fibre. It does 14 damage per hit, every 0.6 s. Bare hands do 4 damage every 0.9 s.
 
 ## The lobby
@@ -483,6 +514,8 @@ Like many Roblox games, the experience can start in a lobby. Players spawn at a 
 The rules are in `src/shared/Queue.luau` and are tested (`tests/Queue.spec.luau`). The server decides everything. The client only asks ("seats", "go", "leave"), and every request is checked. Numbers live in `Config.Lobby`.
 
 The lobby's player list and your card show your **level, title and best night**. They come from your forest save. The lobby reads it once and never writes it.
+
+**The longest nights board:** a board next to the fire shows the top 10 best nights of all players. The forest server sends your new best night when you beat it (from the server's own count, never from the client). Scores are batched and written every 30 s, and the board refreshes every 60 s. It uses an `OrderedDataStore` (`BestNight_v1`). In Studio, test players have no real user id, so the board stays empty there.
 
 ### Publishing the two places (do this once)
 
@@ -651,6 +684,7 @@ Beam colours change only the colour, never brightness or range.
 - the movement checks and strike scores, including what must not be flagged (`Security.spec`)
 - the remote audit (every client remote guarded, once), across both places
 - the lobby's truck rules (`Queue.spec`)
+- which tool is in hand and the swing pose maths (`Held.spec`), and truck crews joining one party (`Party.spec`)
 - the balance promises (`Balance.spec`) and the per-tick logic cost (`Bench.spec`)
 - the settings sanitizer (`Progression.spec`)
 - strict type-checking of every script against the Roblox API
@@ -668,7 +702,7 @@ Beam colours change only the colour, never brightness or range.
   - the Stalker, Hunt and Silence events with real monsters
   - performance with 14 monsters and 6 players (the logic is benchmarked; engine cost is not)
 - Stage 4 in a real multi-client session:
-  - the collapse when downed (it uses `PlatformStand`, with no animation)
+  - the downed pose: lying face down, crawling, and other players walking through you
   - prompt timing for revives
   - layouts of the TEAM and trade windows on phone and gamepad
   - billboards at long range
@@ -699,6 +733,12 @@ Beam colours change only the colour, never brightness or range.
     - the panel on phone and gamepad
     - **the teleport** (it can only run in a published game with two places)
     - the TeleportOptions property names: Roblox has renamed these before, so the code tries the current way and falls back to `ReserveServer`. Check the Output for `[LobbyTrucks]` warnings on the first live test.
+- **Round 2 (not seen in Studio yet):**
+  - **tools in hand:** the grip position and angle may look off; the tools are made from simple parts in code. The arm swing changes the shoulder joint, so it may fight a little with Roblox's walk animation.
+  - **downed pose:** the body is turned by the root joint, so the character is still "standing" for physics. It may hover or sink slightly on slopes; the drop height may need tuning per avatar. Other players may still bump into the invisible upright root part where you lie.
+  - **the leaderboard:** only works in a published game (or Studio with API Services on and a real account). Not tested against a real OrderedDataStore.
+  - **truck crew party:** only happens in a real truck server (`PrivateServerId` set). Can't be tested in Studio.
+  - **scares:** how often they come, how loud they are, and if the eyes are visible enough on a dark night.
 - Stage 5 against real DataStores:
   - real save/load timing, and lock hand-over between two live servers
   - the shutdown save
@@ -706,13 +746,13 @@ Beam colours change only the colour, never brightness or range.
   - XP balance over real play
 
 **Known gaps:**
-- **Animations:** monsters animate procedurally, but the player has no swing animation (for gathering or attacking) and NPCs stand still. Those need assets from Studio's Animation Editor.
+- **Animations:** monsters animate procedurally, and the player's swings and downed pose are done in code (joint angles), not real animations. They will look simpler than hand-made ones from Studio's Animation Editor. NPCs still stand still.
 - **Audio content:** every cue has a sound, but none of the 54 library picks has been listened to (see *Which cues make sound today*). None of the 54 is a built-in placeholder any more.
 - **No hit-stop or gore:** a hit gives you a sound, particles and a flash.
-- **Tools and the Spear work from the backpack:** owning one is enough; nothing is held in hand yet.
-- **Downed is a physics collapse, not an animation:** the body tips over. A proper crawl or lying animation needs an animation asset.
+- **Tools in hand are for show:** you still only need the tool in your backpack; there's no slot to choose what to hold. The best tool you own shows, and it changes to the right one when you use it.
+- **The downed crawl has no arm or leg movement:** the body lies flat and slides while you crawl, with a small breathing motion.
 - **Gamepad UI navigation is untested:** the TEAM and trade windows use ordinary buttons, which Roblox's gamepad selection should reach, but this hasn't been tried.
-- **Parties don't follow you between servers:** they last for one server. To play together, get in the same lobby truck; it takes the whole group to one forest server. Joining friends also works through Roblox's own Join and Invite. Truck groups aren't turned into an in-game party automatically.
+- **Parties don't follow you between servers:** they last for one server. To play together, get in the same lobby truck; it takes the whole group to one forest server. Joining friends also works through Roblox's own Join and Invite. A truck group becomes one in-game party automatically.
 - **A private forest server can't be rejoined:** if you leave a truck's forest server, you can't get back into that same run; take a new truck. Nobody else can join a group's server mid-run either.
 - **Monster pathfinding is local steering, not PathfindingService:** cheap and fine in the open forest, but a monster can get stuck behind a long cliff or lake edge until its target moves.
 - **The run isn't saved:** camp, storage, structures, survivors and backpacks last for one server's run. Only the player profile (progression) persists. Saving a whole run would need reserved or private servers keyed to the run; that's a possible later addition.
@@ -735,4 +775,4 @@ All eight build stages are written. Before launch:
 3. **Set up the shop:** create the products and pass and paste their ids into `Config.Monetization`.
 4. **Publish both places** as described under *The lobby*: the lobby as the start place, the forest as a second place, with Max Players 6 for the forest. Turn on API Services.
 5. **Run a live server with friends:** watch the `PerfReport` timings and the `[Security]` log for false positives, and tune `Config.Security` if needed.
-6. **Art and animation:** player swing and downed animations, NPC idles, and custom meshes, if you want visuals beyond the procedural ones.
+6. **Art and animation:** real swing and crawl animations, NPC idles, and custom meshes, if you want visuals beyond the procedural ones.

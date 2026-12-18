@@ -32,6 +32,7 @@ local Fx = require(script.Parent.Parent.Fx)
 local BuildService = require(script.Parent.BuildService)
 local DayNightService = require(script.Parent.DayNightService)
 local InventoryService = require(script.Parent.InventoryService)
+local HeldItemService = require(script.Parent.HeldItemService)
 local MapBuilder = require(script.Parent.MapBuilder)
 local NoiseService = require(script.Parent.NoiseService)
 local Guard = require(script.Parent.Parent.Guard)
@@ -853,6 +854,7 @@ local function onPlayerAttack(player: Player, target: unknown)
 		return
 	end
 	lastPlayerHit[player] = now
+	HeldItemService.acted(player, "Monster")
 	NoiseService.emit(root.Position, 0.8)
 	damageMonster(m, if weapon and weapon.damage then weapon.damage else M.HandDamage, player)
 end

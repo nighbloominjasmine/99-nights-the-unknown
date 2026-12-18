@@ -128,6 +128,27 @@ for _ = 1, 20000 do
 end
 check(ok, "20,000 random operations: parties stay valid (2-6 members, leader is a member)")
 
+-- Truck groups: straight into the first arrival's party, no invites
+do
+	local g = Party.new(6, 60)
+	check((Party.group(g, 1, 2)), "2 joins 1's crew")
+	check((Party.group(g, 1, 3)), "3 joins too")
+	local crew = Party.partyOf(g, 3)
+	check(crew ~= nil and crew.leader == 1 and #crew.members == 3, "crew of 3 led by the first arrival")
+	check((Party.group(g, 1, 3)), "grouping twice is harmless")
+	check(#(Party.partyOf(g, 1) :: any).members == 3, "still 3")
+	check(not (Party.group(g, 4, 4)), "can't group with yourself")
+	for u = 4, 6 do
+		Party.group(g, 1, u)
+	end
+	check(not (Party.group(g, 1, 7)), "a 7th doesn't fit")
+	check(Party.partyOf(g, 7) == nil, "7 stays solo")
+	-- Moving to another crew leaves the old one valid
+	Party.group(g, 8, 6)
+	check(Party.sameParty(g, 8, 6) and not Party.sameParty(g, 1, 6), "6 moved to 8's party")
+	check(#(Party.partyOf(g, 1) :: any).members == 5, "old crew down to 5")
+end
+
 if failures == 0 then
 	print("Party: ALL CHECKS PASSED")
 else

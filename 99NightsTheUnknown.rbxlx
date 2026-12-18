@@ -646,7 +646,8 @@ Config.Multiplayer = {
 	SelfReviveAfterSeconds = 10, -- downed this long before a bandage can be used
 	SelfReviveHealthFraction = 0.25,
 	SelfRevivesPerNight = 1,
-	DownedDriftAllowance = 14, -- studs a downed body may slide before being pinned
+	DownedCrawlSpeed = 2.5, -- the downed can crawl slowly (studs/s)...
+	DownedDriftAllowance = 30, -- ...this far from where they fell, no further
 	-- Trading
 	TradeRequestDistance = 25,
 	TradeBreakDistance = 45,
@@ -958,6 +959,119 @@ return Cosmetics
       </Item>
       <Item class="ModuleScript" referent="15">
         <Properties>
+          <string name="Name">Held</string>
+          <string name="Source"><![CDATA[--!strict
+-- Held: what a survivor visibly holds, and the shape of a swing. Pure Luau
+-- (tested in tests/Held.spec.luau). The server decides what you hold (from
+-- what you own and what you just did); every client draws it.
+
+local Held = {}
+
+-- Shown when you're not doing anything in particular: the first one you own.
+Held.Priority = { "Spear", "StoneAxe", "StonePickaxe" }
+
+export type Owns = (itemId: string) -> boolean
+
+-- How long each swing lasts (seconds).
+Held.Duration = {
+	chop = 0.45,
+	mine = 0.55,
+	stab = 0.32,
+	punch = 0.28,
+	pull = 0.45,
+} :: { [string]: number }
+
+-- `action` is what you swung at: "Tree", "Rock", "FiberBush" or "Monster".
+-- Returns the item in your hand for it (nil = bare hand) and the swing kind.
+function Held.forAction(action: string, owns: Owns): (string?, string)
+	if action == "Tree" then
+		if owns("StoneAxe") then
+			return "StoneAxe", "chop"
+		end
+		return nil, "punch"
+	elseif action == "Rock" then
+		if owns("StonePickaxe") then
+			return "StonePickaxe", "mine"
+		end
+		return nil, "punch"
+	elseif action == "FiberBush" then
+		return nil, "pull"
+	elseif action == "Monster" then
+		if owns("Spear") then
+			return "Spear", "stab"
+		end
+		return nil, "punch"
+	end
+	return nil, "punch"
+end
+
+function Held.default(owns: Owns): string?
+	for _, id in Held.Priority do
+		if owns(id) then
+			return id
+		end
+	end
+	return nil
+end
+
+-- After the backpack changes: keep what's in hand if you still own it.
+function Held.keep(current: string?, owns: Owns): string?
+	if current and current ~= "" and owns(current) then
+		return current
+	end
+	return Held.default(owns)
+end
+
+local function smooth(a: number, b: number, t: number): number
+	t = math.clamp(t, 0, 1)
+	t = t * t * (3 - 2 * t)
+	return a + (b - a) * t
+end
+
+-- The arm's pose `t` seconds into a swing:
+--   pitch: shoulder angle in radians (positive swings the arm forward/up)
+--   reach: how far the shoulder pushes forward (studs)
+-- Both are 0 before the swing starts and once it's over.
+function Held.pose(kind: string, t: number): (number, number)
+	local d = Held.Duration[kind] or 0.3
+	if t <= 0 or t >= d then
+		return 0, 0
+	end
+	local f = t / d
+	if kind == "chop" or kind == "mine" then
+		-- Wind up overhead, strike down past level, recover.
+		local top = if kind == "mine" then 2.9 else 2.6
+		if f < 0.3 then
+			return smooth(0, top, f / 0.3), 0
+		elseif f < 0.55 then
+			return smooth(top, 0.35, (f - 0.3) / 0.25), smooth(0, 0.35, (f - 0.3) / 0.25)
+		end
+		return smooth(0.35, 0, (f - 0.55) / 0.45), smooth(0.35, 0, (f - 0.55) / 0.45)
+	elseif kind == "stab" or kind == "punch" then
+		-- Draw back a little, thrust, return.
+		local thrust = if kind == "stab" then 1.0 else 0.6
+		if f < 0.25 then
+			return smooth(0, 0.9, f / 0.25), smooth(0, -0.2, f / 0.25)
+		elseif f < 0.5 then
+			return smooth(0.9, 1.45, (f - 0.25) / 0.25), smooth(-0.2, thrust, (f - 0.25) / 0.25)
+		end
+		return smooth(1.45, 0, (f - 0.5) / 0.5), smooth(thrust, 0, (f - 0.5) / 0.5)
+	elseif kind == "pull" then
+		-- Reach forward and down, then yank back.
+		if f < 0.45 then
+			return smooth(0, 0.9, f / 0.45), smooth(0, 0.3, f / 0.45)
+		end
+		return smooth(0.9, -0.35, (f - 0.45) / 0.3) * (1 - smooth(0, 1, (f - 0.75) / 0.25)), smooth(0.3, 0, (f - 0.45) / 0.55)
+	end
+	return 0, 0
+end
+
+return Held
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="16">
+        <Properties>
           <string name="Name">Inventory</string>
           <string name="Source"><![CDATA[--!strict
 -- Pure inventory maths shared by the server (authoritative) and the client
@@ -1053,7 +1167,7 @@ return Inventory
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Items</string>
           <string name="Source"><![CDATA[--!strict
@@ -1101,7 +1215,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Missions</string>
           <string name="Source"><![CDATA[--!strict
@@ -1199,7 +1313,7 @@ return Missions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">MonsterBrain</string>
           <string name="Source"><![CDATA[--!strict
@@ -1662,7 +1776,7 @@ return MonsterBrain
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">MonsterTypes</string>
           <string name="Source"><![CDATA[--!strict
@@ -1801,7 +1915,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">MovementCheck</string>
           <string name="Source"><![CDATA[--!strict
@@ -1952,7 +2066,7 @@ return MovementCheck
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">NightEvents</string>
           <string name="Source"><![CDATA[--!strict
@@ -2099,7 +2213,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">NightPlanner</string>
           <string name="Source"><![CDATA[--!strict
@@ -2422,7 +2536,7 @@ return NightPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Party</string>
           <string name="Source"><![CDATA[--!strict
@@ -2556,24 +2670,34 @@ function Party.accept(m: Manager, to: number, from: number, now: number): (boole
 		return false, "That invite has expired."
 	end
 	pending[from] = nil
-	if Party.sameParty(m, from, to) then
+	return Party.group(m, from, to)
+end
+
+-- Puts `user` into `with`'s party (made if needed, with `with` leading),
+-- moving them out of any other. Accepted invites use it, and so do groups
+-- that arrived together from a lobby truck.
+function Party.group(m: Manager, with: number, user: number): (boolean, string?)
+	if with == user then
+		return false, "You can't party with yourself."
+	end
+	if Party.sameParty(m, with, user) then
 		return true, nil
 	end
-	local p = Party.partyOf(m, from)
+	local p = Party.partyOf(m, with)
 	if p and #p.members >= m.maxSize then
 		return false, "That party is full."
 	end
-	removeMember(m, to)
+	removeMember(m, user)
 	if not p then
 		local id = "P" .. m.nextId
 		m.nextId += 1
-		p = { id = id, leader = from, members = { from } }
+		p = { id = id, leader = with, members = { with } }
 		m.parties[id] = p :: PartyData
-		m.byUser[from] = id
+		m.byUser[with] = id
 	end
 	local party = p :: PartyData
-	table.insert(party.members, to)
-	m.byUser[to] = party.id
+	table.insert(party.members, user)
+	m.byUser[user] = party.id
 	return true, nil
 end
 
@@ -2609,7 +2733,7 @@ return Party
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Progression</string>
           <string name="Source"><![CDATA[--!strict
@@ -2678,7 +2802,7 @@ return Progression
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Queue</string>
           <string name="Source"><![CDATA[--!strict
@@ -2817,7 +2941,7 @@ return Queue
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Receipts</string>
           <string name="Source"><![CDATA[--!strict
@@ -2902,7 +3026,7 @@ return Receipts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Recipes</string>
           <string name="Source"><![CDATA[--!strict
@@ -2937,7 +3061,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3040,7 +3164,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">SaveData</string>
           <string name="Source"><![CDATA[--!strict
@@ -3058,6 +3182,9 @@ SaveData.Version = 1
 -- Where profiles live. The forest's DataService reads and writes them; the
 -- lobby only reads them (to show your level), so both use these.
 SaveData.StoreName = "PlayerProfiles_v1"
+-- The furthest night reached, per player (an OrderedDataStore): the forest
+-- writes it, the lobby's board reads it.
+SaveData.LeaderboardName = "BestNight_v1"
 function SaveData.keyFor(userId: number): string
 	return "player_" .. userId
 end
@@ -3298,7 +3425,7 @@ return SaveData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Scaling</string>
           <string name="Source"><![CDATA[--!strict
@@ -3363,7 +3490,7 @@ return Scaling
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">SessionLock</string>
           <string name="Source"><![CDATA[--!strict
@@ -3413,7 +3540,7 @@ return SessionLock
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[--!strict
@@ -3568,7 +3695,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!strict
@@ -3613,7 +3740,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">SoundCues</string>
           <string name="Source"><![CDATA[--!strict
@@ -3762,7 +3889,7 @@ return SoundCues
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Strikes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3818,7 +3945,7 @@ return Strikes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">TimeUtil</string>
           <string name="Source"><![CDATA[--!strict
@@ -3876,7 +4003,7 @@ return TimeUtil
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Trade</string>
           <string name="Source"><![CDATA[--!strict
@@ -4033,15 +4160,15 @@ return Trade
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="38">
+  <Item class="ServerScriptService" referent="39">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="39">
+    <Item class="Folder" referent="40">
       <Properties>
         <string name="Name">Server</string>
       </Properties>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Damage</string>
           <string name="Source"><![CDATA[--!strict
@@ -4083,7 +4210,7 @@ return Damage
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Fx</string>
           <string name="Source"><![CDATA[--!strict
@@ -4132,7 +4259,7 @@ return Fx
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[--!strict
@@ -4203,7 +4330,127 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="43">
+      <Item class="ModuleScript" referent="44">
+        <Properties>
+          <string name="Name">Leaderboard</string>
+          <string name="Source"><![CDATA[--!strict
+-- Leaderboard: the furthest night each survivor has reached, kept in an
+-- OrderedDataStore. Forest servers write it (only ever from the server's own
+-- night count, never from a client); the lobby reads the top 10 for its
+-- board. Used by both places.
+
+local DataStoreService = game:GetService("DataStoreService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local SaveData = require(Shared.SaveData)
+
+local Leaderboard = {}
+
+export type Entry = { userId: number, night: number }
+
+local FLUSH_SECONDS = 30
+local MAX_NIGHT = 999
+
+local store: OrderedDataStore? = nil
+local storeTried = false
+local pending: { [number]: number } = {}
+
+local function getStore(): OrderedDataStore?
+	if not storeTried then
+		storeTried = true
+		local ok, ds = pcall(function()
+			return DataStoreService:GetOrderedDataStore(SaveData.LeaderboardName)
+		end)
+		if ok then
+			store = ds
+		else
+			warn("[Leaderboard] ordered store unavailable: " .. tostring(ds))
+		end
+	end
+	return store
+end
+
+-- Remember a new best; written within FLUSH_SECONDS (batched, so a busy
+-- night can't blow the DataStore budget).
+function Leaderboard.submit(userId: number, night: number)
+	if userId <= 0 or night ~= night then
+		return -- Studio test players have negative ids
+	end
+	local n = math.clamp(math.floor(night), 0, MAX_NIGHT)
+	pending[userId] = math.max(pending[userId] or 0, n)
+end
+
+local function flush()
+	local s = getStore()
+	if not s then
+		table.clear(pending)
+		return
+	end
+	local batch = pending
+	pending = {}
+	for userId, night in batch do
+		local ok, err = pcall(function()
+			local transform = function(old: any): any
+				local current = if typeof(old) == "number" then old else 0
+				if night <= current then
+					return nil -- keep the higher score; no write
+				end
+				return night
+			end
+			s:UpdateAsync(tostring(userId), transform :: any)
+		end)
+		if not ok then
+			warn("[Leaderboard] write failed: " .. tostring(err))
+			pending[userId] = math.max(pending[userId] or 0, night) -- try again next flush
+		end
+	end
+end
+
+-- The best `count` survivors, highest night first. Empty on failure.
+function Leaderboard.top(count: number): ({ Entry }, boolean)
+	local s = getStore()
+	if not s then
+		return {}, false
+	end
+	local list: { Entry } = {}
+	local ok, err = pcall(function()
+		local pages = s:GetSortedAsync(false, math.clamp(count, 1, 100))
+		for _, item in pages:GetCurrentPage() do
+			local id = tonumber((item :: any).key)
+			local value = (item :: any).value
+			if id and typeof(value) == "number" then
+				table.insert(list, { userId = id, night = value })
+			end
+		end
+	end)
+	if not ok then
+		warn("[Leaderboard] read failed: " .. tostring(err))
+	end
+	return list, ok
+end
+
+-- Forest servers: write batches in the background, and once more at shutdown.
+function Leaderboard.start()
+	task.spawn(function()
+		while true do
+			task.wait(FLUSH_SECONDS)
+			if next(pending) then
+				flush()
+			end
+		end
+	end)
+	game:BindToClose(function()
+		if next(pending) then
+			flush()
+		end
+	end)
+end
+
+return Leaderboard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="45">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -4220,6 +4467,7 @@ local Config = require(Shared.Config)
 local Remotes = require(Shared.Remotes)
 
 local Perf = require(script.Parent.Perf)
+local Leaderboard = require(script.Parent.Leaderboard)
 
 local Services = script.Parent.Services
 local MapBuilder = require(Services.MapBuilder)
@@ -4239,6 +4487,7 @@ local ProgressionService = require(Services.ProgressionService)
 local MonetizationService = require(Services.MonetizationService)
 local AntiCheatService = require(Services.AntiCheatService)
 local LobbyLink = require(Services.LobbyLink)
+local HeldItemService = require(Services.HeldItemService)
 
 -- Prefer the current API; fall back to the older name on engines without it.
 local function loadCharacter(player: Player)
@@ -4271,6 +4520,7 @@ EventDirector.init(mapInfo)
 
 SurvivalService.start()
 InventoryService.start()
+HeldItemService.start()
 GatherService.start()
 BuildService.start()
 SurvivorService.start()
@@ -4322,11 +4572,12 @@ if RunService:IsStudio() then
 end
 
 Perf.start()
+Leaderboard.start()
 print("[99 Nights] Server ready")
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">Perf</string>
           <string name="Source"><![CDATA[--!strict
@@ -4406,7 +4657,7 @@ return Perf
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">PlaceLinks</string>
           <string name="Source"><![CDATA[--!strict
@@ -4490,7 +4741,7 @@ return PlaceLinks
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">RateLimiter</string>
           <string name="Source"><![CDATA[--!strict
@@ -4530,7 +4781,7 @@ return RateLimiter
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Security</string>
           <string name="Source"><![CDATA[--!strict
@@ -4598,11 +4849,11 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="48">
+      <Item class="Folder" referent="50">
         <Properties>
           <string name="Name">Services</string>
         </Properties>
-        <Item class="ModuleScript" referent="49">
+        <Item class="ModuleScript" referent="51">
           <Properties>
             <string name="Name">AntiCheatService</string>
             <string name="Source"><![CDATA[--!strict
@@ -4745,7 +4996,7 @@ return AntiCheatService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="50">
+        <Item class="ModuleScript" referent="52">
           <Properties>
             <string name="Name">BuildService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5168,7 +5419,7 @@ return BuildService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="51">
+        <Item class="ModuleScript" referent="53">
           <Properties>
             <string name="Name">DataService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5516,7 +5767,7 @@ return DataService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="52">
+        <Item class="ModuleScript" referent="54">
           <Properties>
             <string name="Name">DayNightService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5614,7 +5865,7 @@ return DayNightService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="53">
+        <Item class="ModuleScript" referent="55">
           <Properties>
             <string name="Name">DownedService</string>
             <string name="Source"><![CDATA[--!strict
@@ -5630,6 +5881,7 @@ return DayNightService
 -- from PromptButtonHoldBegan), the reviver's distance and state, the bandage,
 -- and that a downed body stays where it fell.
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local StarterPlayer = game:GetService("StarterPlayer")
 local Workspace = game:GetService("Workspace")
@@ -5673,7 +5925,25 @@ local function rootOf(player: Player): BasePart?
 	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+-- The downed lie face down (PoseController draws it). Their limbs go into a
+-- group that collides with nothing, so lowering them can't push anyone or
+-- lift the body; the invisible root part keeps its normal collisions.
+local DOWNED_GROUP = "DownedBody"
+
+local function setBodyGroup(player: Player, group: string)
+	local character = player.Character
+	if not character then
+		return
+	end
+	for _, d in character:GetDescendants() do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			d.CollisionGroup = group
+		end
+	end
+end
+
 local function clear(player: Player)
+	setBodyGroup(player, "Default")
 	local st = downed[player]
 	if st then
 		st.prompt:Destroy()
@@ -5727,10 +5997,10 @@ local function down(player: Player, humanoid: Humanoid)
 		return
 	end
 	humanoid.Health = 1
-	humanoid.WalkSpeed = 0
+	humanoid.WalkSpeed = MP.DownedCrawlSpeed -- a slow crawl toward help
 	humanoid.JumpHeight = 0
 	humanoid.JumpPower = 0
-	humanoid.PlatformStand = true -- the body collapses where it stands
+	setBodyGroup(player, DOWNED_GROUP)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "Revive"
@@ -5837,14 +6107,17 @@ local function step()
 			humanoid.Health = 0
 			continue
 		end
-		-- Stay down: re-assert the server's settings and pin a body that
-		-- travels further than a collapse or a slide down a slope could.
-		humanoid.WalkSpeed = 0
-		humanoid.PlatformStand = true
+		-- Stay down: re-assert the server's settings, and stop a crawl (or a
+		-- cheat) that goes further from where they fell than allowed.
+		humanoid.WalkSpeed = MP.DownedCrawlSpeed
+		humanoid.JumpHeight = 0
+		humanoid.PlatformStand = false
 		local offset = root.Position - st.anchor
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude > MP.DownedDriftAllowance then
+		local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+		if flatOffset.Magnitude > MP.DownedDriftAllowance then
+			local edge = st.anchor + flatOffset.Unit * (MP.DownedDriftAllowance - 0.5)
 			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = CFrame.new(st.anchor) * root.CFrame.Rotation
+			root.CFrame = CFrame.new(edge.X, root.Position.Y, edge.Z) * root.CFrame.Rotation
 		end
 	end
 end
@@ -5855,6 +6128,11 @@ end
 
 function DownedService.init()
 	notify = Remotes.get("Notify")
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup(DOWNED_GROUP)
+	end)
+	PhysicsService:CollisionGroupSetCollidable(DOWNED_GROUP, "Default", false)
+	PhysicsService:CollisionGroupSetCollidable(DOWNED_GROUP, DOWNED_GROUP, false)
 	Damage.setHandler(onDamage)
 	Guard.connect("DownedAction", 6, onAction)
 end
@@ -5899,7 +6177,7 @@ return DownedService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="54">
+        <Item class="ModuleScript" referent="56">
           <Properties>
             <string name="Name">EventDirector</string>
             <string name="Source"><![CDATA[--!strict
@@ -6339,7 +6617,7 @@ return EventDirector
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="55">
+        <Item class="ModuleScript" referent="57">
           <Properties>
             <string name="Name">GatherService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6360,6 +6638,7 @@ local Remotes = require(Shared.Remotes)
 
 local DayNightService = require(script.Parent.DayNightService)
 local InventoryService = require(script.Parent.InventoryService)
+local HeldItemService = require(script.Parent.HeldItemService)
 local SurvivalService = require(script.Parent.SurvivalService)
 local NoiseService = require(script.Parent.NoiseService)
 local Damage = require(script.Parent.Parent.Damage)
@@ -6506,6 +6785,7 @@ local function onGather(player: Player, node: unknown)
 		Fx.emit("Fibre", info.center)
 	end
 	NoiseService.emit(info.center, if info.kind == "FiberBush" then 0.35 else 0.7)
+	HeldItemService.acted(player, info.kind)
 	if left <= 0 then
 		depleted[node] = DayNightService.getDay()
 		hide(node, info)
@@ -6679,7 +6959,79 @@ return GatherService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="58">
+          <Properties>
+            <string name="Name">HeldItemService</string>
+            <string name="Source"><![CDATA[--!strict
+-- HeldItemService: what each survivor visibly holds, and their swings.
+-- Sets attributes on the character that every client draws (HeldController):
+--   Held       item id in hand ("" = bare hand)
+--   Swing      a counter, +1 for each real (server-accepted) swing
+--   SwingKind  chop | mine | stab | punch | pull
+-- Only the server sets them; it's cosmetic, but it only ever shows an item
+-- you actually own and swings the server accepted.
+
+local Players = game:GetService("Players")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Held = require(Shared.Held)
+
+local InventoryService = require(script.Parent.InventoryService)
+
+local HeldItemService = {}
+
+local function ownsFor(player: Player): Held.Owns
+	local items = InventoryService.get(player)
+	return function(id: string): boolean
+		return items ~= nil and (items[id] or 0) > 0
+	end
+end
+
+local function refresh(player: Player)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local current = character:GetAttribute("Held")
+	local keep = Held.keep(if typeof(current) == "string" then current else nil, ownsFor(player))
+	character:SetAttribute("Held", keep or "")
+end
+
+-- Called after a gather or attack the server accepted. `action` is the
+-- node kind ("Tree", "Rock", "FiberBush") or "Monster".
+function HeldItemService.acted(player: Player, action: string)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local item, kind = Held.forAction(action, ownsFor(player))
+	character:SetAttribute("Held", item or "")
+	character:SetAttribute("SwingKind", kind)
+	local n = character:GetAttribute("Swing")
+	character:SetAttribute("Swing", (if typeof(n) == "number" then n else 0) + 1)
+end
+
+function HeldItemService.start()
+	InventoryService.Changed:Connect(refresh)
+	local function watch(player: Player)
+		player.CharacterAdded:Connect(function()
+			task.defer(refresh, player)
+		end)
+		if player.Character then
+			refresh(player)
+		end
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+end
+
+return HeldItemService
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">InventoryService</string>
             <string name="Source"><![CDATA[--!strict
@@ -6704,6 +7056,7 @@ local Inventory = require(Shared.Inventory)
 local Items = require(Shared.Items)
 local Recipes = require(Shared.Recipes)
 local Remotes = require(Shared.Remotes)
+local Signal = require(Shared.Signal)
 local Trade = require(Shared.Trade)
 local Damage = require(script.Parent.Parent.Damage)
 local Stats = require(script.Parent.Parent.Stats)
@@ -6714,7 +7067,10 @@ local SurvivalService = require(script.Parent.SurvivalService)
 local Guard = require(script.Parent.Parent.Guard)
 local Tags = require(script.Parent.Parent.Tags)
 
-local InventoryService = {}
+local InventoryService = {
+	-- (player) whenever their backpack changes
+	Changed = Signal.new() :: Signal.Signal<Player>,
+}
 
 local function stackOf(id: string): number?
 	local def = Items.byId[id]
@@ -6738,6 +7094,7 @@ end
 local function sync(player: Player)
 	local items = backpacks[player]
 	if items then
+		InventoryService.Changed:Fire(player)
 		inventorySync:FireClient(player, {
 			items = items,
 			used = Inventory.slotsUsed(items, stackOf),
@@ -7132,7 +7489,7 @@ return InventoryService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="57">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">LobbyLink</string>
             <string name="Source"><![CDATA[--!strict
@@ -7204,7 +7561,7 @@ return LobbyLink
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="61">
           <Properties>
             <string name="Name">MapBuilder</string>
             <string name="Source"><![CDATA[--!strict
@@ -8643,7 +9000,7 @@ return MapBuilder
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="59">
+        <Item class="ModuleScript" referent="62">
           <Properties>
             <string name="Name">MonetizationService</string>
             <string name="Source"><![CDATA[--!strict
@@ -8916,7 +9273,7 @@ return MonetizationService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="60">
+        <Item class="ModuleScript" referent="63">
           <Properties>
             <string name="Name">MonsterService</string>
             <string name="Source"><![CDATA[--!strict
@@ -8953,6 +9310,7 @@ local Fx = require(script.Parent.Parent.Fx)
 local BuildService = require(script.Parent.BuildService)
 local DayNightService = require(script.Parent.DayNightService)
 local InventoryService = require(script.Parent.InventoryService)
+local HeldItemService = require(script.Parent.HeldItemService)
 local MapBuilder = require(script.Parent.MapBuilder)
 local NoiseService = require(script.Parent.NoiseService)
 local Guard = require(script.Parent.Parent.Guard)
@@ -9774,6 +10132,7 @@ local function onPlayerAttack(player: Player, target: unknown)
 		return
 	end
 	lastPlayerHit[player] = now
+	HeldItemService.acted(player, "Monster")
 	NoiseService.emit(root.Position, 0.8)
 	damageMonster(m, if weapon and weapon.damage then weapon.damage else M.HandDamage, player)
 end
@@ -10017,7 +10376,7 @@ return MonsterService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="61">
+        <Item class="ModuleScript" referent="64">
           <Properties>
             <string name="Name">NoiseService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10053,7 +10412,7 @@ return NoiseService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="62">
+        <Item class="ModuleScript" referent="65">
           <Properties>
             <string name="Name">PartyService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10202,10 +10561,40 @@ function PartyService.init()
 	Guard.connect("Ping", 5, onPing)
 end
 
+-- A reserved server only ever holds one lobby truck's riders (nobody else
+-- can get in without its access code, which only the lobby server has), so
+-- everyone here arrived together: put them in one party, the first one in
+-- leading. Nothing here comes from the client.
+local function isTruckServer(): boolean
+	return game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0
+end
+
+local function joinCrew(player: Player)
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			local p = Party.partyOf(manager, other.UserId)
+			local leader = if p then p.leader else other.UserId
+			if Party.group(manager, leader, player.UserId) then
+				tell(player, "You're in a party with everyone from your truck.", "success")
+			end
+			return
+		end
+	end
+end
+
 function PartyService.start()
-	Players.PlayerAdded:Connect(function()
+	local truckServer = isTruckServer()
+	Players.PlayerAdded:Connect(function(player)
+		if truckServer then
+			joinCrew(player)
+		end
 		syncAll()
 	end)
+	if truckServer then
+		for _, player in Players:GetPlayers() do
+			joinCrew(player)
+		end
+	end
 	Players.PlayerRemoving:Connect(function(player)
 		local p = Party.partyOf(manager, player.UserId)
 		Party.remove(manager, player.UserId)
@@ -10235,7 +10624,7 @@ return PartyService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="63">
+        <Item class="ModuleScript" referent="66">
           <Properties>
             <string name="Name">ProgressionService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10259,6 +10648,7 @@ local Remotes = require(Shared.Remotes)
 local SaveData = require(Shared.SaveData)
 local RateLimiter = require(script.Parent.Parent.RateLimiter)
 local Stats = require(script.Parent.Parent.Stats)
+local Leaderboard = require(script.Parent.Parent.Leaderboard)
 
 local DataService = require(script.Parent.DataService)
 local DayNightService = require(script.Parent.DayNightService)
@@ -10470,6 +10860,9 @@ local function onMax(player: Player, stat: string, value: number)
 		profile.stats[stat] = math.floor(value)
 		checkAchievements(player, profile)
 		queueSync(player)
+		if stat == "BestNight" then
+			Leaderboard.submit(player.UserId, value)
+		end
 	end
 end
 
@@ -10661,7 +11054,7 @@ return ProgressionService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="64">
+        <Item class="ModuleScript" referent="67">
           <Properties>
             <string name="Name">SurvivalService</string>
             <string name="Source"><![CDATA[--!strict
@@ -10854,7 +11247,7 @@ local function step(dt: number)
 				state.exhausted = false
 			end
 		end
-		local speed = if isDown then 0 elseif sprinting then S.SprintSpeed else S.WalkSpeed
+		local speed = if isDown then Config.Multiplayer.DownedCrawlSpeed elseif sprinting then S.SprintSpeed else S.WalkSpeed
 		if humanoid.WalkSpeed ~= speed then
 			humanoid.WalkSpeed = speed
 		end
@@ -11002,7 +11395,7 @@ return SurvivalService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="65">
+        <Item class="ModuleScript" referent="68">
           <Properties>
             <string name="Name">SurvivorService</string>
             <string name="Source"><![CDATA[--!strict
@@ -11394,7 +11787,7 @@ return SurvivorService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="66">
+        <Item class="ModuleScript" referent="69">
           <Properties>
             <string name="Name">TradeService</string>
             <string name="Source"><![CDATA[--!strict
@@ -11653,7 +12046,7 @@ return TradeService
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!strict
@@ -11697,7 +12090,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">Tags</string>
           <string name="Source"><![CDATA[--!strict
@@ -11753,32 +12146,32 @@ return Tags
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="69">
+  <Item class="SoundService" referent="72">
     <Properties>
       <string name="Name">SoundService</string>
     </Properties>
-    <Item class="SoundGroup" referent="70">
+    <Item class="SoundGroup" referent="73">
       <Properties>
         <string name="Name">Ambience</string>
         <float name="Volume">0.8</float>
       </Properties>
     </Item>
-    <Item class="SoundGroup" referent="71">
+    <Item class="SoundGroup" referent="74">
       <Properties>
         <string name="Name">SFX</string>
         <float name="Volume">1</float>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="72">
+  <Item class="StarterPlayer" referent="75">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterCharacterScripts" referent="73">
+    <Item class="StarterCharacterScripts" referent="76">
       <Properties>
         <string name="Name">StarterCharacterScripts</string>
       </Properties>
-      <Item class="Script" referent="74">
+      <Item class="Script" referent="77">
         <Properties>
           <string name="Name">Health</string>
           <token name="RunContext">0</token>
@@ -11790,15 +12183,15 @@ return Tags
         </Properties>
       </Item>
     </Item>
-    <Item class="StarterPlayerScripts" referent="75">
+    <Item class="StarterPlayerScripts" referent="78">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="76">
+      <Item class="Folder" referent="79">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="77">
+        <Item class="ModuleScript" referent="80">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -12030,11 +12423,11 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="78">
+        <Item class="Folder" referent="81">
           <Properties>
             <string name="Name">Controllers</string>
           </Properties>
-          <Item class="ModuleScript" referent="79">
+          <Item class="ModuleScript" referent="82">
             <Properties>
               <string name="Name">AtmosphereController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12347,7 +12740,7 @@ return AtmosphereController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="80">
+          <Item class="ModuleScript" referent="83">
             <Properties>
               <string name="Name">BackpackController</string>
               <string name="Source"><![CDATA[--!strict
@@ -12795,7 +13188,7 @@ return BackpackController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="81">
+          <Item class="ModuleScript" referent="84">
             <Properties>
               <string name="Name">BuildController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13053,7 +13446,7 @@ return BuildController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="82">
+          <Item class="ModuleScript" referent="85">
             <Properties>
               <string name="Name">FeedbackController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13262,7 +13655,7 @@ return FeedbackController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="83">
+          <Item class="ModuleScript" referent="86">
             <Properties>
               <string name="Name">FxController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13396,7 +13789,7 @@ return FxController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="84">
+          <Item class="ModuleScript" referent="87">
             <Properties>
               <string name="Name">GatherController</string>
               <string name="Source"><![CDATA[--!strict
@@ -13423,6 +13816,7 @@ local InventoryClient = require(script.Parent.InventoryClient)
 local Audio = require(script.Parent.Parent.Audio)
 local UI = require(script.Parent.Parent.UI)
 local MonsterController = require(script.Parent.MonsterController)
+local PoseController = require(script.Parent.PoseController)
 local MonsterTypes = require(Shared.MonsterTypes)
 
 local GatherController = {}
@@ -13653,6 +14047,7 @@ function GatherController.start()
 					lastSent = now
 					attackRemote:FireServer(target)
 					MonsterController.noteHit(target :: BasePart)
+					PoseController.predictSwing("Monster")
 					Audio.play("Swing", nil, 0.8)
 				end
 			else
@@ -13660,6 +14055,7 @@ function GatherController.start()
 				if now - lastSent >= interval then
 					lastSent = now
 					gatherRemote:FireServer(target)
+					PoseController.predictSwing(targetKind)
 				end
 			end
 		end
@@ -13670,7 +14066,7 @@ return GatherController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="85">
+          <Item class="ModuleScript" referent="88">
             <Properties>
               <string name="Name">HUDController</string>
               <string name="Source"><![CDATA[--!strict
@@ -14315,7 +14711,7 @@ return HUDController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="86">
+          <Item class="ModuleScript" referent="89">
             <Properties>
               <string name="Name">InputController</string>
               <string name="Source"><![CDATA[--!strict
@@ -14391,7 +14787,7 @@ return InputController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="87">
+          <Item class="ModuleScript" referent="90">
             <Properties>
               <string name="Name">InventoryClient</string>
               <string name="Source"><![CDATA[--!strict
@@ -14468,7 +14864,7 @@ return InventoryClient
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="88">
+          <Item class="ModuleScript" referent="91">
             <Properties>
               <string name="Name">MonsterController</string>
               <string name="Source"><![CDATA[--!strict
@@ -14558,6 +14954,7 @@ local flashLight: SpotLight? = nil
 local flashBase = 3.2
 local flickerUntil = 0
 local nextFlicker = 0
+local blackoutUntil = 0 -- ScareController: the flashlight "dies" for a moment
 local nearestHunter = math.huge
 
 local bossGui: ScreenGui
@@ -14760,6 +15157,12 @@ function MonsterController.setComfort(jumpscares: boolean, lessFlashing: boolean
 	reduceFlashing = lessFlashing
 end
 
+-- Your flashlight sputters out for `seconds`, then comes back. With
+-- "reduce flashing" on it only dims, without the stutter.
+function MonsterController.blackout(seconds: number)
+	blackoutUntil = os.clock() + seconds
+end
+
 local function buildScare()
 	scareGui = UI.make("ScreenGui", {
 		Name = "Jumpscare",
@@ -14907,7 +15310,16 @@ local function updateHorror(t: number)
 		return
 	end
 	local danger = math.max(fear, math.clamp(1 - nearestHunter / 30, 0, 1))
-	if danger > 0.35 and light.Enabled then
+	if now < blackoutUntil and light.Enabled then
+		local left = blackoutUntil - now
+		if reduceFlashing then
+			light.Brightness = flashBase * 0.3
+		elseif left < 0.35 then
+			light.Brightness = flashBase * (if math.random() < 0.5 then 0.1 else 0.8) -- sputtering back
+		else
+			light.Brightness = 0
+		end
+	elseif danger > 0.35 and light.Enabled then
 		if now >= nextFlicker then
 			flickerUntil = now + 0.04 + math.random() * 0.1
 			nextFlicker = now + (0.08 + math.random() * 0.7) * (1.3 - danger)
@@ -15137,7 +15549,348 @@ return MonsterController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="89">
+          <Item class="ModuleScript" referent="92">
+            <Properties>
+              <string name="Name">PoseController</string>
+              <string name="Source"><![CDATA[--!strict
+-- PoseController: how survivors look while they work and when they're down.
+-- Purely visual, drawn by every client for every survivor from attributes
+-- only the server sets:
+--   * the tool in hand (character attribute Held): a small model welded to
+--     the right hand
+--   * swings (character attributes Swing / SwingKind): the right arm chops,
+--     mines, stabs, punches or pulls (shapes in Shared/Held)
+--   * downed (player attribute Downed): the body lies face down and crawls
+--
+-- Your own swings start the moment you press, before the server answers;
+-- the server's echo of them is then skipped.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Held = require(Shared.Held)
+
+local InventoryClient = require(script.Parent.InventoryClient)
+
+local PoseController = {}
+
+local player = Players.LocalPlayer
+
+type Rig = {
+	player: Player,
+	character: Model,
+	shoulder: Motor6D?,
+	shoulderBase: CFrame,
+	rootJoint: Motor6D?,
+	rootBase: CFrame,
+	r6: boolean,
+	toolId: string,
+	tool: Model?,
+	swingKind: string?,
+	swingStart: number,
+	predictedAt: number,
+	predictedHeld: string,
+	shoulderPosed: boolean,
+	rootPosed: boolean,
+	conns: { RBXScriptConnection },
+}
+
+local rigs: { [Model]: Rig } = {}
+
+local WOOD = Color3.fromRGB(112, 82, 56)
+local STONE = Color3.fromRGB(118, 118, 124)
+local CORD = Color3.fromRGB(70, 58, 44)
+
+------------------------------------------------------------------------------
+-- Tool models (built locally; welded to the hand)
+------------------------------------------------------------------------------
+
+type Piece = { size: Vector3, at: CFrame, color: Color3, material: Enum.Material, wedge: boolean? }
+
+-- In "grip space": the fist is at the origin and the tool points along -Z.
+local TOOLS: { [string]: { tilt: number, pieces: { Piece } } } = {
+	StoneAxe = {
+		tilt = math.rad(-50),
+		pieces = {
+			{ size = Vector3.new(0.22, 0.22, 2.7), at = CFrame.new(0, 0, -0.9), color = WOOD, material = Enum.Material.Wood },
+			{ size = Vector3.new(0.2, 0.95, 0.62), at = CFrame.new(0, -0.32, -2.0), color = STONE, material = Enum.Material.Slate },
+			{ size = Vector3.new(0.3, 0.3, 0.34), at = CFrame.new(0, 0, -2.0), color = CORD, material = Enum.Material.Fabric },
+		},
+	},
+	StonePickaxe = {
+		tilt = math.rad(-50),
+		pieces = {
+			{ size = Vector3.new(0.22, 0.22, 2.7), at = CFrame.new(0, 0, -0.9), color = WOOD, material = Enum.Material.Wood },
+			{ size = Vector3.new(0.18, 0.95, 0.26), at = CFrame.new(0, -0.45, -2.0) * CFrame.Angles(math.rad(-12), 0, 0), color = STONE, material = Enum.Material.Slate },
+			{ size = Vector3.new(0.18, 0.95, 0.26), at = CFrame.new(0, 0.45, -2.0) * CFrame.Angles(math.rad(12), 0, 0), color = STONE, material = Enum.Material.Slate },
+			{ size = Vector3.new(0.3, 0.3, 0.34), at = CFrame.new(0, 0, -2.0), color = CORD, material = Enum.Material.Fabric },
+		},
+	},
+	Spear = {
+		tilt = math.rad(-60),
+		pieces = {
+			{ size = Vector3.new(0.18, 0.18, 5.4), at = CFrame.new(0, 0, -1.2), color = WOOD, material = Enum.Material.Wood },
+			{ size = Vector3.new(0.1, 0.34, 0.9), at = CFrame.new(0, 0, -4.3), color = STONE, material = Enum.Material.Slate },
+			{ size = Vector3.new(0.24, 0.24, 0.3), at = CFrame.new(0, 0, -3.8), color = CORD, material = Enum.Material.Fabric },
+		},
+	},
+}
+
+local function buildTool(id: string, hand: BasePart, r6: boolean): Model?
+	local def = TOOLS[id]
+	if not def then
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = "HeldTool"
+	-- Where the fist is on the hand part, then the tool's resting tilt.
+	local grip = (if r6 then CFrame.new(0, -1.0, 0) else CFrame.new(0, -0.18, 0)) * CFrame.Angles(def.tilt, 0, 0)
+	for i, piece in def.pieces do
+		local p = Instance.new("Part")
+		p.Name = if i == 1 then "Handle" else "Piece"
+		p.Size = piece.size
+		p.Color = piece.color
+		p.Material = piece.material
+		p.Anchored = false
+		p.Massless = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CFrame = hand.CFrame * grip * piece.at
+		local weld = Instance.new("Weld")
+		weld.Part0 = hand
+		weld.Part1 = p
+		weld.C0 = grip * piece.at
+		weld.Parent = p
+		p.Parent = model
+	end
+	model.Parent = hand.Parent
+	return model
+end
+
+------------------------------------------------------------------------------
+-- Rigs
+------------------------------------------------------------------------------
+
+local function findJoints(rig: Rig)
+	local c = rig.character
+	if not rig.shoulder then
+		local upper = c:FindFirstChild("RightUpperArm")
+		local torso = c:FindFirstChild("Torso")
+		local m = if upper then upper:FindFirstChild("RightShoulder") elseif torso then torso:FindFirstChild("Right Shoulder") else nil
+		if m and m:IsA("Motor6D") then
+			rig.shoulder = m
+			rig.shoulderBase = m.C0
+			rig.r6 = torso ~= nil
+		end
+	end
+	if not rig.rootJoint then
+		local lower = c:FindFirstChild("LowerTorso")
+		local hrp = c:FindFirstChild("HumanoidRootPart")
+		local m = if lower then lower:FindFirstChild("Root") elseif hrp then hrp:FindFirstChild("RootJoint") else nil
+		if m and m:IsA("Motor6D") then
+			rig.rootJoint = m
+			rig.rootBase = m.C0
+		end
+	end
+end
+
+local function handOf(rig: Rig): BasePart?
+	local h = rig.character:FindFirstChild(if rig.r6 then "Right Arm" else "RightHand")
+	return if h and h:IsA("BasePart") then h else nil
+end
+
+local function startSwing(rig: Rig, kind: string)
+	rig.swingKind = kind
+	rig.swingStart = os.clock()
+end
+
+local function attrString(inst: Instance, name: string): string
+	local v = inst:GetAttribute(name)
+	return if typeof(v) == "string" then v else ""
+end
+
+local function removeRig(character: Model)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+	rigs[character] = nil
+	for _, c in rig.conns do
+		c:Disconnect()
+	end
+	if rig.tool then
+		rig.tool:Destroy()
+	end
+end
+
+local function addRig(p: Player, character: Model)
+	removeRig(character)
+	local rig: Rig = {
+		player = p,
+		character = character,
+		shoulder = nil,
+		shoulderBase = CFrame.identity,
+		rootJoint = nil,
+		rootBase = CFrame.identity,
+		r6 = false,
+		toolId = "",
+		tool = nil,
+		swingKind = nil,
+		swingStart = 0,
+		predictedAt = -math.huge,
+		predictedHeld = "",
+		shoulderPosed = false,
+		rootPosed = false,
+		conns = {},
+	}
+	rigs[character] = rig
+	table.insert(rig.conns, character:GetAttributeChangedSignal("Swing"):Connect(function()
+		-- Our own swing already started when we pressed.
+		if p == player and os.clock() - rig.predictedAt < 0.6 then
+			return
+		end
+		local kind = attrString(character, "SwingKind")
+		if Held.Duration[kind] then
+			startSwing(rig, kind)
+		end
+	end))
+	table.insert(rig.conns, character.AncestryChanged:Connect(function()
+		if not character.Parent then
+			removeRig(character)
+		end
+	end))
+end
+
+local function watchPlayer(p: Player)
+	p.CharacterAdded:Connect(function(character)
+		addRig(p, character)
+	end)
+	if p.Character then
+		addRig(p, p.Character)
+	end
+end
+
+-- Called by GatherController the moment you swing at something.
+-- `targetKind` is "Tree", "Rock", "FiberBush" or "Monster".
+function PoseController.predictSwing(targetKind: string)
+	local character = player.Character
+	local rig = if character then rigs[character] else nil
+	if not rig then
+		return
+	end
+	local item, kind = Held.forAction(targetKind, function(id: string): boolean
+		return InventoryClient.count(id) > 0
+	end)
+	rig.predictedAt = os.clock()
+	rig.predictedHeld = item or ""
+	startSwing(rig, kind)
+end
+
+------------------------------------------------------------------------------
+-- Every frame
+------------------------------------------------------------------------------
+
+local function update(rig: Rig, now: number)
+	findJoints(rig)
+	local downed = rig.player:GetAttribute("Downed") == true
+
+	-- Tool in hand (put away while down)
+	local wanted = if downed then ""
+		elseif rig.player == player and now - rig.predictedAt < 1 then rig.predictedHeld
+		else attrString(rig.character, "Held")
+	if wanted ~= rig.toolId then
+		if rig.tool then
+			rig.tool:Destroy()
+			rig.tool = nil
+		end
+		rig.toolId = wanted
+		local hand = handOf(rig)
+		if wanted ~= "" and hand then
+			rig.tool = buildTool(wanted, hand, rig.r6)
+		elseif wanted ~= "" then
+			rig.toolId = "" -- hand not loaded yet; try again next frame
+		end
+	end
+
+	-- Right arm: resting angle with a tool, plus the swing
+	local shoulder = rig.shoulder
+	if shoulder then
+		local pitch, reach = 0, 0
+		if rig.swingKind then
+			pitch, reach = Held.pose(rig.swingKind, now - rig.swingStart)
+			if now - rig.swingStart >= (Held.Duration[rig.swingKind] or 0) then
+				rig.swingKind = nil
+			end
+		end
+		if rig.toolId ~= "" and not downed then
+			pitch += 0.22
+		end
+		if pitch ~= 0 or reach ~= 0 then
+			local base = rig.shoulderBase
+			shoulder.C0 = CFrame.new(base.Position + Vector3.new(0, 0, -reach)) * CFrame.Angles(pitch, 0, 0) * base.Rotation
+			rig.shoulderPosed = true
+		elseif rig.shoulderPosed then
+			shoulder.C0 = rig.shoulderBase
+			rig.shoulderPosed = false
+		end
+	end
+
+	-- Downed: lie face down, low to the ground. The server moves the body's
+	-- limbs into a no-collision group, so lowering them can't lift anyone.
+	local rootJoint = rig.rootJoint
+	if rootJoint then
+		if downed then
+			local humanoid = rig.character:FindFirstChildOfClass("Humanoid")
+			local hrp = rig.character:FindFirstChild("HumanoidRootPart")
+			local height = if rig.r6 or not humanoid then 3 else humanoid.HipHeight + (if hrp and hrp:IsA("BasePart") then hrp.Size.Y / 2 else 1)
+			local base = rig.rootBase
+			local breathe = math.sin(now * 2.2) * 0.04
+			rootJoint.C0 = CFrame.new(base.Position + Vector3.new(0, -(height - 0.75) + breathe, 0)) * CFrame.Angles(math.rad(-88), 0, 0) * base.Rotation
+			rig.rootPosed = true
+			if rig.player == player and humanoid then
+				humanoid.CameraOffset = Vector3.new(0, -1.8, 0)
+			end
+		elseif rig.rootPosed then
+			rootJoint.C0 = rig.rootBase
+			rig.rootPosed = false
+			local humanoid = rig.character:FindFirstChildOfClass("Humanoid")
+			if rig.player == player and humanoid then
+				humanoid.CameraOffset = Vector3.zero
+			end
+		end
+	end
+end
+
+function PoseController.init() end
+
+function PoseController.start()
+	Players.PlayerAdded:Connect(watchPlayer)
+	for _, p in Players:GetPlayers() do
+		watchPlayer(p)
+	end
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local camera = Workspace.CurrentCamera
+		local camPos = if camera then camera.CFrame.Position else Vector3.zero
+		for _, rig in rigs do
+			-- Far-away survivors aren't worth posing every frame.
+			local hrp = rig.character:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") and (hrp.Position - camPos).Magnitude > 220 then
+				continue
+			end
+			update(rig, now)
+		end
+	end)
+end
+
+return PoseController
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="93">
             <Properties>
               <string name="Name">ProgressionController</string>
               <string name="Source"><![CDATA[--!strict
@@ -15733,7 +16486,303 @@ return ProgressionController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="90">
+          <Item class="ModuleScript" referent="94">
+            <Properties>
+              <string name="Name">ScareController</string>
+              <string name="Source"><![CDATA[--!strict
+-- ScareController: small scares in the dark. They can't hurt you and the
+-- server knows nothing about them; they're here so the forest never feels
+-- safe. Only at night, only away from camp, and at most one every minute
+-- or two:
+--   * something rustles in the bushes right behind you, and stops when you
+--     turn round
+--   * a voice from the trees whispers your name ("never follow the voices")
+--   * two eyes shine at the edge of your light, and blink out when you look
+--   * your flashlight dies for a moment
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Audio = require(script.Parent.Parent.Audio)
+local UI = require(script.Parent.Parent.UI)
+local MonsterController = require(script.Parent.MonsterController)
+
+local ScareController = {}
+
+local player = Players.LocalPlayer
+
+local GAP = { 70, 160 } -- seconds between scares
+local CAMP_SAFE_RADIUS = 55
+
+local nextAt = os.clock() + 90
+local busy = false
+local last = ""
+local subtitle: TextLabel
+
+local function rootOf(): BasePart?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and root:IsA("BasePart") and humanoid and humanoid.Health > 0 then
+		return root
+	end
+	return nil
+end
+
+local function flatLook(): Vector3
+	local camera = Workspace.CurrentCamera
+	local look = if camera then camera.CFrame.LookVector else Vector3.zAxis
+	local flat = Vector3.new(look.X, 0, look.Z)
+	return if flat.Magnitude > 0.01 then flat.Unit else Vector3.new(0, 0, -1)
+end
+
+local function lookingAt(pos: Vector3, dot: number): boolean
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return false
+	end
+	local to = pos - camera.CFrame.Position
+	return to.Magnitude > 0.1 and camera.CFrame.LookVector:Dot(to.Unit) > dot
+end
+
+local function allowed(): boolean
+	if Workspace:GetAttribute("Phase") ~= "Night" or player:GetAttribute("Downed") == true then
+		return false
+	end
+	local root = rootOf()
+	local center = Workspace:GetAttribute("CampCenter")
+	if not root then
+		return false
+	end
+	if typeof(center) == "Vector3" then
+		local d = Vector3.new(root.Position.X - center.X, 0, root.Position.Z - center.Z).Magnitude
+		if d < CAMP_SAFE_RADIUS then
+			return false
+		end
+	end
+	return true
+end
+
+local function say(text: string, hold: number)
+	subtitle.Text = text
+	subtitle.TextTransparency = 1
+	TweenService:Create(subtitle, TweenInfo.new(0.6), { TextTransparency = 0.25 }):Play()
+	task.delay(hold, function()
+		if subtitle.Text == text then
+			TweenService:Create(subtitle, TweenInfo.new(1.2), { TextTransparency = 1 }):Play()
+		end
+	end)
+end
+
+------------------------------------------------------------------------------
+-- The scares
+------------------------------------------------------------------------------
+
+local function rustleBehind()
+	for i = 1, 4 do
+		local root = rootOf()
+		if not root then
+			return
+		end
+		local back = -flatLook()
+		local side = Vector3.new(-back.Z, 0, back.X) * (math.random() - 0.5) * 4
+		local pos = root.Position + back * (6 + i * 0.5) + side
+		if lookingAt(pos, 0.3) then
+			-- You turned round. Nothing there. Something further off, maybe.
+			if math.random() < 0.5 then
+				task.wait(0.8)
+				Audio.play("Berries", pos + back * 18, 0.7)
+			end
+			return
+		end
+		Audio.play(if i % 2 == 0 then "Fibre" else "Berries", pos, 1.1)
+		task.wait(0.55 + math.random() * 0.25)
+	end
+end
+
+local function voice()
+	local root = rootOf()
+	if not root then
+		return
+	end
+	-- From the side or behind, never where you're already looking.
+	local look = flatLook()
+	local angle = math.rad(math.random(80, 280))
+	local dir = Vector3.new(look.X * math.cos(angle) - look.Z * math.sin(angle), 0, look.X * math.sin(angle) + look.Z * math.cos(angle))
+	local pos = root.Position + dir * 35 + Vector3.new(0, 3, 0)
+	Audio.play("MimicWhisper", pos, 0.9)
+	local name = player.DisplayName
+	say("…" .. name .. "…", 2.2)
+	task.wait(2.6)
+	local lines = { "…over here…", "…help me…", "…it's safe here…", "…why did you leave me…" }
+	say(lines[math.random(1, #lines)], 2.4)
+end
+
+local function eyes()
+	local root = rootOf()
+	if not root then
+		return
+	end
+	local look = flatLook()
+	local angle = math.rad(math.random(-25, 25))
+	local dir = Vector3.new(look.X * math.cos(angle) - look.Z * math.sin(angle), 0, look.X * math.sin(angle) + look.Z * math.cos(angle))
+	local base = root.Position + dir * math.random(45, 65)
+	-- Stand them on whatever is below (terrain or a hill).
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { Workspace.Terrain }
+	local hit = Workspace:Raycast(base + Vector3.new(0, 60, 0), Vector3.new(0, -140, 0), params)
+	local ground = if hit then hit.Position else base
+	local height = math.random(40, 90) / 10
+	local facing = CFrame.lookAt(ground + Vector3.new(0, height, 0), root.Position + Vector3.new(0, height, 0))
+	local folder = Instance.new("Folder")
+	folder.Name = "TheEyes"
+	for _, x in { -0.35, 0.35 } do
+		local e = Instance.new("Part")
+		e.Shape = Enum.PartType.Ball
+		e.Size = Vector3.new(0.22, 0.22, 0.22)
+		e.Anchored = true
+		e.CanCollide = false
+		e.CanQuery = false
+		e.CanTouch = false
+		e.Material = Enum.Material.Neon
+		e.Color = Color3.fromRGB(255, 236, 200)
+		e.CFrame = facing * CFrame.new(x, 0, 0)
+		local glow = Instance.new("BillboardGui")
+		glow.Size = UDim2.fromScale(1.4, 1.4)
+		glow.LightInfluence = 0
+		glow.MaxDistance = 200
+		glow.Parent = e
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromScale(0.5, 0.5)
+		dot.Size = UDim2.fromScale(0.45, 0.45)
+		dot.BackgroundColor3 = Color3.fromRGB(255, 236, 200)
+		dot.BackgroundTransparency = 0.2
+		dot.Parent = glow
+		UI.corner(99).Parent = dot
+		e.Parent = folder
+	end
+	folder.Parent = Workspace
+	local center = facing.Position
+	local stare = 0
+	local started = os.clock()
+	while os.clock() - started < 8 do
+		local dt = task.wait(0.05)
+		if lookingAt(center, 0.985) then
+			stare += dt
+			if stare > 0.5 then
+				break
+			end
+		end
+	end
+	-- A blink, then gone.
+	for _, e in folder:GetChildren() do
+		(e :: BasePart).Transparency = 1
+	end
+	task.wait(0.15)
+	for _, e in folder:GetChildren() do
+		(e :: BasePart).Transparency = 0
+	end
+	task.wait(0.12)
+	folder:Destroy()
+	if math.random() < 0.45 then
+		Audio.play("CrawlerSkitter", center, 0.8)
+	end
+end
+
+local function flashlightOn(): boolean
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	local attachment = head and head:FindFirstChild("FlashlightAttachment")
+	local light = attachment and attachment:FindFirstChild("Flashlight")
+	return light ~= nil and light:IsA("SpotLight") and light.Enabled
+end
+
+local function lightsOut()
+	if not flashlightOn() then
+		rustleBehind() -- nothing to switch off; something moves instead
+		return
+	end
+	Audio.play("FlashlightClick")
+	MonsterController.blackout(1.6)
+	task.wait(1.0)
+	if math.random() < 0.6 then
+		Audio.play("WatcherBreath", nil, 0.35)
+	end
+end
+
+local SCARES: { [string]: () -> () } = {
+	rustle = rustleBehind,
+	voice = voice,
+	eyes = eyes,
+	lights = lightsOut,
+}
+local NAMES = { "rustle", "voice", "eyes", "lights" }
+
+local function run()
+	local pick = last
+	while pick == last do
+		pick = NAMES[math.random(1, #NAMES)]
+	end
+	last = pick
+	busy = true
+	local ok, err = pcall(SCARES[pick])
+	if not ok then
+		warn("[ScareController] " .. pick .. ": " .. tostring(err))
+	end
+	busy = false
+end
+
+function ScareController.init()
+	local gui = UI.make("ScreenGui", {
+		Name = "Voices",
+		ResetOnSpawn = false,
+		DisplayOrder = 5,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	subtitle = UI.label({
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -170),
+		Size = UDim2.fromOffset(600, 30),
+		Text = "",
+		TextSize = 20,
+		FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic),
+		TextColor3 = Color3.fromRGB(196, 186, 210),
+		TextTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Parent = gui,
+	})
+end
+
+function ScareController.start()
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.5 then
+			return
+		end
+		acc = 0
+		local now = os.clock()
+		if busy or now < nextAt then
+			return
+		end
+		if not allowed() then
+			-- Try again soon, but don't fire the moment you step out of camp.
+			nextAt = math.max(nextAt, now + 8)
+			return
+		end
+		nextAt = now + math.random(GAP[1], GAP[2])
+		task.spawn(run)
+	end)
+end
+
+return ScareController
+]]></string>
+            </Properties>
+          </Item>
+          <Item class="ModuleScript" referent="95">
             <Properties>
               <string name="Name">SettingsController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16141,7 +17190,7 @@ return SettingsController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="91">
+          <Item class="ModuleScript" referent="96">
             <Properties>
               <string name="Name">ShopController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16348,7 +17397,7 @@ return ShopController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="92">
+          <Item class="ModuleScript" referent="97">
             <Properties>
               <string name="Name">SocialController</string>
               <string name="Source"><![CDATA[--!strict
@@ -16931,7 +17980,7 @@ return SocialController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="93">
+          <Item class="ModuleScript" referent="98">
             <Properties>
               <string name="Name">SoundscapeController</string>
               <string name="Source"><![CDATA[--!strict
@@ -17143,7 +18192,7 @@ return SoundscapeController
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="94">
+          <Item class="ModuleScript" referent="99">
             <Properties>
               <string name="Name">TeammateController</string>
               <string name="Source"><![CDATA[--!strict
@@ -17651,7 +18700,7 @@ return TeammateController
             </Properties>
           </Item>
         </Item>
-        <Item class="ModuleScript" referent="95">
+        <Item class="ModuleScript" referent="100">
           <Properties>
             <string name="Name">Effects</string>
             <string name="Source"><![CDATA[--!strict
@@ -17936,7 +18985,7 @@ return Effects
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="96">
+        <Item class="LocalScript" referent="101">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -17971,6 +19020,8 @@ local SoundscapeController = require(Controllers.SoundscapeController)
 local FeedbackController = require(Controllers.FeedbackController)
 local SettingsController = require(Controllers.SettingsController)
 local ShopController = require(Controllers.ShopController)
+local PoseController = require(Controllers.PoseController)
+local ScareController = require(Controllers.ScareController)
 
 local all = {
 	AtmosphereController,
@@ -17989,6 +19040,8 @@ local all = {
 	FeedbackController,
 	SettingsController,
 	ShopController,
+	PoseController,
+	ScareController,
 }
 
 for _, controller in all do
@@ -18000,7 +19053,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="97">
+        <Item class="ModuleScript" referent="102">
           <Properties>
             <string name="Name">MonsterModels</string>
             <string name="Source"><![CDATA[--!strict
@@ -18832,7 +19885,7 @@ return MonsterModels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="98">
+        <Item class="ModuleScript" referent="103">
           <Properties>
             <string name="Name">UI</string>
             <string name="Source"><![CDATA[--!strict
@@ -18998,7 +20051,7 @@ return UI
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="99">
+  <Item class="Workspace" referent="104">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
@@ -19006,7 +20059,7 @@ return UI
       <int name="StreamingMinRadius">128</int>
       <int name="StreamingTargetRadius">640</int>
     </Properties>
-    <Item class="Terrain" referent="100">
+    <Item class="Terrain" referent="105">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

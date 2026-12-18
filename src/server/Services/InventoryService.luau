@@ -20,6 +20,7 @@ local Inventory = require(Shared.Inventory)
 local Items = require(Shared.Items)
 local Recipes = require(Shared.Recipes)
 local Remotes = require(Shared.Remotes)
+local Signal = require(Shared.Signal)
 local Trade = require(Shared.Trade)
 local Damage = require(script.Parent.Parent.Damage)
 local Stats = require(script.Parent.Parent.Stats)
@@ -30,7 +31,10 @@ local SurvivalService = require(script.Parent.SurvivalService)
 local Guard = require(script.Parent.Parent.Guard)
 local Tags = require(script.Parent.Parent.Tags)
 
-local InventoryService = {}
+local InventoryService = {
+	-- (player) whenever their backpack changes
+	Changed = Signal.new() :: Signal.Signal<Player>,
+}
 
 local function stackOf(id: string): number?
 	local def = Items.byId[id]
@@ -54,6 +58,7 @@ end
 local function sync(player: Player)
 	local items = backpacks[player]
 	if items then
+		InventoryService.Changed:Fire(player)
 		inventorySync:FireClient(player, {
 			items = items,
 			used = Inventory.slotsUsed(items, stackOf),

@@ -144,10 +144,40 @@ function PartyService.init()
 	Guard.connect("Ping", 5, onPing)
 end
 
+-- A reserved server only ever holds one lobby truck's riders (nobody else
+-- can get in without its access code, which only the lobby server has), so
+-- everyone here arrived together: put them in one party, the first one in
+-- leading. Nothing here comes from the client.
+local function isTruckServer(): boolean
+	return game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0
+end
+
+local function joinCrew(player: Player)
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			local p = Party.partyOf(manager, other.UserId)
+			local leader = if p then p.leader else other.UserId
+			if Party.group(manager, leader, player.UserId) then
+				tell(player, "You're in a party with everyone from your truck.", "success")
+			end
+			return
+		end
+	end
+end
+
 function PartyService.start()
-	Players.PlayerAdded:Connect(function()
+	local truckServer = isTruckServer()
+	Players.PlayerAdded:Connect(function(player)
+		if truckServer then
+			joinCrew(player)
+		end
 		syncAll()
 	end)
+	if truckServer then
+		for _, player in Players:GetPlayers() do
+			joinCrew(player)
+		end
+	end
 	Players.PlayerRemoving:Connect(function(player)
 		local p = Party.partyOf(manager, player.UserId)
 		Party.remove(manager, player.UserId)

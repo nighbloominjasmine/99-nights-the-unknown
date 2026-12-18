@@ -11,6 +11,7 @@
 -- from PromptButtonHoldBegan), the reviver's distance and state, the bandage,
 -- and that a downed body stays where it fell.
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local StarterPlayer = game:GetService("StarterPlayer")
 local Workspace = game:GetService("Workspace")
@@ -54,7 +55,25 @@ local function rootOf(player: Player): BasePart?
 	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+-- The downed lie face down (PoseController draws it). Their limbs go into a
+-- group that collides with nothing, so lowering them can't push anyone or
+-- lift the body; the invisible root part keeps its normal collisions.
+local DOWNED_GROUP = "DownedBody"
+
+local function setBodyGroup(player: Player, group: string)
+	local character = player.Character
+	if not character then
+		return
+	end
+	for _, d in character:GetDescendants() do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			d.CollisionGroup = group
+		end
+	end
+end
+
 local function clear(player: Player)
+	setBodyGroup(player, "Default")
 	local st = downed[player]
 	if st then
 		st.prompt:Destroy()
@@ -108,10 +127,10 @@ local function down(player: Player, humanoid: Humanoid)
 		return
 	end
 	humanoid.Health = 1
-	humanoid.WalkSpeed = 0
+	humanoid.WalkSpeed = MP.DownedCrawlSpeed -- a slow crawl toward help
 	humanoid.JumpHeight = 0
 	humanoid.JumpPower = 0
-	humanoid.PlatformStand = true -- the body collapses where it stands
+	setBodyGroup(player, DOWNED_GROUP)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "Revive"
@@ -218,14 +237,17 @@ local function step()
 			humanoid.Health = 0
 			continue
 		end
-		-- Stay down: re-assert the server's settings and pin a body that
-		-- travels further than a collapse or a slide down a slope could.
-		humanoid.WalkSpeed = 0
-		humanoid.PlatformStand = true
+		-- Stay down: re-assert the server's settings, and stop a crawl (or a
+		-- cheat) that goes further from where they fell than allowed.
+		humanoid.WalkSpeed = MP.DownedCrawlSpeed
+		humanoid.JumpHeight = 0
+		humanoid.PlatformStand = false
 		local offset = root.Position - st.anchor
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude > MP.DownedDriftAllowance then
+		local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+		if flatOffset.Magnitude > MP.DownedDriftAllowance then
+			local edge = st.anchor + flatOffset.Unit * (MP.DownedDriftAllowance - 0.5)
 			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = CFrame.new(st.anchor) * root.CFrame.Rotation
+			root.CFrame = CFrame.new(edge.X, root.Position.Y, edge.Z) * root.CFrame.Rotation
 		end
 	end
 end
@@ -236,6 +258,11 @@ end
 
 function DownedService.init()
 	notify = Remotes.get("Notify")
+	pcall(function()
+		PhysicsService:RegisterCollisionGroup(DOWNED_GROUP)
+	end)
+	PhysicsService:CollisionGroupSetCollidable(DOWNED_GROUP, "Default", false)
+	PhysicsService:CollisionGroupSetCollidable(DOWNED_GROUP, DOWNED_GROUP, false)
 	Damage.setHandler(onDamage)
 	Guard.connect("DownedAction", 6, onAction)
 end

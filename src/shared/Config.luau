@@ -153,7 +153,8 @@ Config.Multiplayer = {
 	SelfReviveAfterSeconds = 10, -- downed this long before a bandage can be used
 	SelfReviveHealthFraction = 0.25,
 	SelfRevivesPerNight = 1,
-	DownedDriftAllowance = 14, -- studs a downed body may slide before being pinned
+	DownedCrawlSpeed = 2.5, -- the downed can crawl slowly (studs/s)...
+	DownedDriftAllowance = 30, -- ...this far from where they fell, no further
 	-- Trading
 	TradeRequestDistance = 25,
 	TradeBreakDistance = 45,

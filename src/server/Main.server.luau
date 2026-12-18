@@ -11,6 +11,7 @@ local Config = require(Shared.Config)
 local Remotes = require(Shared.Remotes)
 
 local Perf = require(script.Parent.Perf)
+local Leaderboard = require(script.Parent.Leaderboard)
 
 local Services = script.Parent.Services
 local MapBuilder = require(Services.MapBuilder)
@@ -30,6 +31,7 @@ local ProgressionService = require(Services.ProgressionService)
 local MonetizationService = require(Services.MonetizationService)
 local AntiCheatService = require(Services.AntiCheatService)
 local LobbyLink = require(Services.LobbyLink)
+local HeldItemService = require(Services.HeldItemService)
 
 -- Prefer the current API; fall back to the older name on engines without it.
 local function loadCharacter(player: Player)
@@ -62,6 +64,7 @@ EventDirector.init(mapInfo)
 
 SurvivalService.start()
 InventoryService.start()
+HeldItemService.start()
 GatherService.start()
 BuildService.start()
 SurvivorService.start()
@@ -113,4 +116,5 @@ if RunService:IsStudio() then
 end
 
 Perf.start()
+Leaderboard.start()
 print("[99 Nights] Server ready")

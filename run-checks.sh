@@ -26,4 +26,5 @@ luau tests/Balance.spec.luau
 luau tests/Bench.spec.luau
 luau tests/SessionLock.spec.luau
 luau tests/Queue.spec.luau
+luau tests/Held.spec.luau
 echo "All checks passed."

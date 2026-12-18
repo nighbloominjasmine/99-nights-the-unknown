@@ -129,24 +129,34 @@ function Party.accept(m: Manager, to: number, from: number, now: number): (boole
 		return false, "That invite has expired."
 	end
 	pending[from] = nil
-	if Party.sameParty(m, from, to) then
+	return Party.group(m, from, to)
+end
+
+-- Puts `user` into `with`'s party (made if needed, with `with` leading),
+-- moving them out of any other. Accepted invites use it, and so do groups
+-- that arrived together from a lobby truck.
+function Party.group(m: Manager, with: number, user: number): (boolean, string?)
+	if with == user then
+		return false, "You can't party with yourself."
+	end
+	if Party.sameParty(m, with, user) then
 		return true, nil
 	end
-	local p = Party.partyOf(m, from)
+	local p = Party.partyOf(m, with)
 	if p and #p.members >= m.maxSize then
 		return false, "That party is full."
 	end
-	removeMember(m, to)
+	removeMember(m, user)
 	if not p then
 		local id = "P" .. m.nextId
 		m.nextId += 1
-		p = { id = id, leader = from, members = { from } }
+		p = { id = id, leader = with, members = { with } }
 		m.parties[id] = p :: PartyData
-		m.byUser[from] = id
+		m.byUser[with] = id
 	end
 	local party = p :: PartyData
-	table.insert(party.members, to)
-	m.byUser[to] = party.id
+	table.insert(party.members, user)
+	m.byUser[user] = party.id
 	return true, nil
 end
 

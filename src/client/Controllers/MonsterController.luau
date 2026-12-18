@@ -85,6 +85,7 @@ local flashLight: SpotLight? = nil
 local flashBase = 3.2
 local flickerUntil = 0
 local nextFlicker = 0
+local blackoutUntil = 0 -- ScareController: the flashlight "dies" for a moment
 local nearestHunter = math.huge
 
 local bossGui: ScreenGui
@@ -287,6 +288,12 @@ function MonsterController.setComfort(jumpscares: boolean, lessFlashing: boolean
 	reduceFlashing = lessFlashing
 end
 
+-- Your flashlight sputters out for `seconds`, then comes back. With
+-- "reduce flashing" on it only dims, without the stutter.
+function MonsterController.blackout(seconds: number)
+	blackoutUntil = os.clock() + seconds
+end
+
 local function buildScare()
 	scareGui = UI.make("ScreenGui", {
 		Name = "Jumpscare",
@@ -434,7 +441,16 @@ local function updateHorror(t: number)
 		return
 	end
 	local danger = math.max(fear, math.clamp(1 - nearestHunter / 30, 0, 1))
-	if danger > 0.35 and light.Enabled then
+	if now < blackoutUntil and light.Enabled then
+		local left = blackoutUntil - now
+		if reduceFlashing then
+			light.Brightness = flashBase * 0.3
+		elseif left < 0.35 then
+			light.Brightness = flashBase * (if math.random() < 0.5 then 0.1 else 0.8) -- sputtering back
+		else
+			light.Brightness = 0
+		end
+	elseif danger > 0.35 and light.Enabled then
 		if now >= nextFlicker then
 			flickerUntil = now + 0.04 + math.random() * 0.1
 			nextFlicker = now + (0.08 + math.random() * 0.7) * (1.3 - danger)

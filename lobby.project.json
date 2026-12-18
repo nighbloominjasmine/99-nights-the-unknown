@@ -26,6 +26,9 @@
         },
         "PlaceLinks": {
           "$path": "src/server/PlaceLinks.luau"
+        },
+        "Leaderboard": {
+          "$path": "src/server/Leaderboard.luau"
         }
       }
     },

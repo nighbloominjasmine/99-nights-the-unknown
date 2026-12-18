@@ -19,6 +19,7 @@ local Remotes = require(Shared.Remotes)
 local SaveData = require(Shared.SaveData)
 local RateLimiter = require(script.Parent.Parent.RateLimiter)
 local Stats = require(script.Parent.Parent.Stats)
+local Leaderboard = require(script.Parent.Parent.Leaderboard)
 
 local DataService = require(script.Parent.DataService)
 local DayNightService = require(script.Parent.DayNightService)
@@ -230,6 +231,9 @@ local function onMax(player: Player, stat: string, value: number)
 		profile.stats[stat] = math.floor(value)
 		checkAchievements(player, profile)
 		queueSync(player)
+		if stat == "BestNight" then
+			Leaderboard.submit(player.UserId, value)
+		end
 	end
 end
 

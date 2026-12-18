@@ -664,7 +664,8 @@ Config.Multiplayer = {
 	SelfReviveAfterSeconds = 10, -- downed this long before a bandage can be used
 	SelfReviveHealthFraction = 0.25,
 	SelfRevivesPerNight = 1,
-	DownedDriftAllowance = 14, -- studs a downed body may slide before being pinned
+	DownedCrawlSpeed = 2.5, -- the downed can crawl slowly (studs/s)...
+	DownedDriftAllowance = 30, -- ...this far from where they fell, no further
 	-- Trading
 	TradeRequestDistance = 25,
 	TradeBreakDistance = 45,
@@ -976,6 +977,119 @@ return Cosmetics
       </Item>
       <Item class="ModuleScript" referent="14">
         <Properties>
+          <string name="Name">Held</string>
+          <string name="Source"><![CDATA[--!strict
+-- Held: what a survivor visibly holds, and the shape of a swing. Pure Luau
+-- (tested in tests/Held.spec.luau). The server decides what you hold (from
+-- what you own and what you just did); every client draws it.
+
+local Held = {}
+
+-- Shown when you're not doing anything in particular: the first one you own.
+Held.Priority = { "Spear", "StoneAxe", "StonePickaxe" }
+
+export type Owns = (itemId: string) -> boolean
+
+-- How long each swing lasts (seconds).
+Held.Duration = {
+	chop = 0.45,
+	mine = 0.55,
+	stab = 0.32,
+	punch = 0.28,
+	pull = 0.45,
+} :: { [string]: number }
+
+-- `action` is what you swung at: "Tree", "Rock", "FiberBush" or "Monster".
+-- Returns the item in your hand for it (nil = bare hand) and the swing kind.
+function Held.forAction(action: string, owns: Owns): (string?, string)
+	if action == "Tree" then
+		if owns("StoneAxe") then
+			return "StoneAxe", "chop"
+		end
+		return nil, "punch"
+	elseif action == "Rock" then
+		if owns("StonePickaxe") then
+			return "StonePickaxe", "mine"
+		end
+		return nil, "punch"
+	elseif action == "FiberBush" then
+		return nil, "pull"
+	elseif action == "Monster" then
+		if owns("Spear") then
+			return "Spear", "stab"
+		end
+		return nil, "punch"
+	end
+	return nil, "punch"
+end
+
+function Held.default(owns: Owns): string?
+	for _, id in Held.Priority do
+		if owns(id) then
+			return id
+		end
+	end
+	return nil
+end
+
+-- After the backpack changes: keep what's in hand if you still own it.
+function Held.keep(current: string?, owns: Owns): string?
+	if current and current ~= "" and owns(current) then
+		return current
+	end
+	return Held.default(owns)
+end
+
+local function smooth(a: number, b: number, t: number): number
+	t = math.clamp(t, 0, 1)
+	t = t * t * (3 - 2 * t)
+	return a + (b - a) * t
+end
+
+-- The arm's pose `t` seconds into a swing:
+--   pitch: shoulder angle in radians (positive swings the arm forward/up)
+--   reach: how far the shoulder pushes forward (studs)
+-- Both are 0 before the swing starts and once it's over.
+function Held.pose(kind: string, t: number): (number, number)
+	local d = Held.Duration[kind] or 0.3
+	if t <= 0 or t >= d then
+		return 0, 0
+	end
+	local f = t / d
+	if kind == "chop" or kind == "mine" then
+		-- Wind up overhead, strike down past level, recover.
+		local top = if kind == "mine" then 2.9 else 2.6
+		if f < 0.3 then
+			return smooth(0, top, f / 0.3), 0
+		elseif f < 0.55 then
+			return smooth(top, 0.35, (f - 0.3) / 0.25), smooth(0, 0.35, (f - 0.3) / 0.25)
+		end
+		return smooth(0.35, 0, (f - 0.55) / 0.45), smooth(0.35, 0, (f - 0.55) / 0.45)
+	elseif kind == "stab" or kind == "punch" then
+		-- Draw back a little, thrust, return.
+		local thrust = if kind == "stab" then 1.0 else 0.6
+		if f < 0.25 then
+			return smooth(0, 0.9, f / 0.25), smooth(0, -0.2, f / 0.25)
+		elseif f < 0.5 then
+			return smooth(0.9, 1.45, (f - 0.25) / 0.25), smooth(-0.2, thrust, (f - 0.25) / 0.25)
+		end
+		return smooth(1.45, 0, (f - 0.5) / 0.5), smooth(thrust, 0, (f - 0.5) / 0.5)
+	elseif kind == "pull" then
+		-- Reach forward and down, then yank back.
+		if f < 0.45 then
+			return smooth(0, 0.9, f / 0.45), smooth(0, 0.3, f / 0.45)
+		end
+		return smooth(0.9, -0.35, (f - 0.45) / 0.3) * (1 - smooth(0, 1, (f - 0.75) / 0.25)), smooth(0.3, 0, (f - 0.45) / 0.55)
+	end
+	return 0, 0
+end
+
+return Held
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="15">
+        <Properties>
           <string name="Name">Inventory</string>
           <string name="Source"><![CDATA[--!strict
 -- Pure inventory maths shared by the server (authoritative) and the client
@@ -1071,7 +1185,7 @@ return Inventory
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">Items</string>
           <string name="Source"><![CDATA[--!strict
@@ -1119,7 +1233,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Missions</string>
           <string name="Source"><![CDATA[--!strict
@@ -1217,7 +1331,7 @@ return Missions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">MonsterBrain</string>
           <string name="Source"><![CDATA[--!strict
@@ -1680,7 +1794,7 @@ return MonsterBrain
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">MonsterTypes</string>
           <string name="Source"><![CDATA[--!strict
@@ -1819,7 +1933,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">MovementCheck</string>
           <string name="Source"><![CDATA[--!strict
@@ -1970,7 +2084,7 @@ return MovementCheck
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">NightEvents</string>
           <string name="Source"><![CDATA[--!strict
@@ -2117,7 +2231,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">NightPlanner</string>
           <string name="Source"><![CDATA[--!strict
@@ -2440,7 +2554,7 @@ return NightPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Party</string>
           <string name="Source"><![CDATA[--!strict
@@ -2574,24 +2688,34 @@ function Party.accept(m: Manager, to: number, from: number, now: number): (boole
 		return false, "That invite has expired."
 	end
 	pending[from] = nil
-	if Party.sameParty(m, from, to) then
+	return Party.group(m, from, to)
+end
+
+-- Puts `user` into `with`'s party (made if needed, with `with` leading),
+-- moving them out of any other. Accepted invites use it, and so do groups
+-- that arrived together from a lobby truck.
+function Party.group(m: Manager, with: number, user: number): (boolean, string?)
+	if with == user then
+		return false, "You can't party with yourself."
+	end
+	if Party.sameParty(m, with, user) then
 		return true, nil
 	end
-	local p = Party.partyOf(m, from)
+	local p = Party.partyOf(m, with)
 	if p and #p.members >= m.maxSize then
 		return false, "That party is full."
 	end
-	removeMember(m, to)
+	removeMember(m, user)
 	if not p then
 		local id = "P" .. m.nextId
 		m.nextId += 1
-		p = { id = id, leader = from, members = { from } }
+		p = { id = id, leader = with, members = { with } }
 		m.parties[id] = p :: PartyData
-		m.byUser[from] = id
+		m.byUser[with] = id
 	end
 	local party = p :: PartyData
-	table.insert(party.members, to)
-	m.byUser[to] = party.id
+	table.insert(party.members, user)
+	m.byUser[user] = party.id
 	return true, nil
 end
 
@@ -2627,7 +2751,7 @@ return Party
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Progression</string>
           <string name="Source"><![CDATA[--!strict
@@ -2696,7 +2820,7 @@ return Progression
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Queue</string>
           <string name="Source"><![CDATA[--!strict
@@ -2835,7 +2959,7 @@ return Queue
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Receipts</string>
           <string name="Source"><![CDATA[--!strict
@@ -2920,7 +3044,7 @@ return Receipts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Recipes</string>
           <string name="Source"><![CDATA[--!strict
@@ -2955,7 +3079,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3058,7 +3182,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">SaveData</string>
           <string name="Source"><![CDATA[--!strict
@@ -3076,6 +3200,9 @@ SaveData.Version = 1
 -- Where profiles live. The forest's DataService reads and writes them; the
 -- lobby only reads them (to show your level), so both use these.
 SaveData.StoreName = "PlayerProfiles_v1"
+-- The furthest night reached, per player (an OrderedDataStore): the forest
+-- writes it, the lobby's board reads it.
+SaveData.LeaderboardName = "BestNight_v1"
 function SaveData.keyFor(userId: number): string
 	return "player_" .. userId
 end
@@ -3316,7 +3443,7 @@ return SaveData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Scaling</string>
           <string name="Source"><![CDATA[--!strict
@@ -3381,7 +3508,7 @@ return Scaling
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">SessionLock</string>
           <string name="Source"><![CDATA[--!strict
@@ -3431,7 +3558,7 @@ return SessionLock
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Shop</string>
           <string name="Source"><![CDATA[--!strict
@@ -3586,7 +3713,7 @@ return Shop
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!strict
@@ -3631,7 +3758,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">SoundCues</string>
           <string name="Source"><![CDATA[--!strict
@@ -3780,7 +3907,7 @@ return SoundCues
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Strikes</string>
           <string name="Source"><![CDATA[--!strict
@@ -3836,7 +3963,7 @@ return Strikes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">TimeUtil</string>
           <string name="Source"><![CDATA[--!strict
@@ -3894,7 +4021,7 @@ return TimeUtil
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Trade</string>
           <string name="Source"><![CDATA[--!strict
@@ -4051,15 +4178,158 @@ return Trade
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="37">
+  <Item class="ServerScriptService" referent="38">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="38">
+    <Item class="Folder" referent="39">
       <Properties>
         <string name="Name">Lobby</string>
       </Properties>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="40">
+        <Properties>
+          <string name="Name">LobbyBoard</string>
+          <string name="Source"><![CDATA[--!strict
+-- LobbyBoard: a big board by the ranger station listing the ten survivors
+-- who got furthest into the 99 nights (Leaderboard). Refreshes every minute.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Leaderboard = require(script.Parent.Leaderboard)
+
+local LobbyBoard = {}
+
+local ROWS = 10
+local REFRESH_SECONDS = 60
+
+local names: { [number]: string } = {}
+
+local function nameOf(userId: number): string
+	local cached = names[userId]
+	if cached then
+		return cached
+	end
+	local p = Players:GetPlayerByUserId(userId)
+	if p then
+		names[userId] = p.DisplayName
+		return p.DisplayName
+	end
+	local ok, name = pcall(function()
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	local result = if ok and typeof(name) == "string" then name else "Survivor"
+	names[userId] = result
+	return result
+end
+
+local function part(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, parent: Instance): BasePart
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+-- The board: posts, a roof, a panel with a title and ten rows. Its front
+-- (-Z of `cf`) faces the camp.
+local function build(cf: CFrame): ({ TextLabel }, TextLabel)
+	local m = Instance.new("Model")
+	m.Name = "Leaderboard"
+	m.Parent = Workspace:WaitForChild("Lobby")
+	local wood = Color3.fromRGB(70, 50, 36)
+	for _, x in { -5.4, 5.4 } do
+		part(Vector3.new(0.8, 14, 0.8), cf * CFrame.new(x, 7, 0.4), wood, Enum.Material.Wood, m)
+	end
+	part(Vector3.new(13, 0.5, 2.4), cf * CFrame.new(0, 14.2, 0.2) * CFrame.Angles(math.rad(-12), 0, 0), Color3.fromRGB(46, 50, 44), Enum.Material.Slate, m)
+	local panel = part(Vector3.new(10.4, 11, 0.4), cf * CFrame.new(0, 7.8, 0.4), Color3.fromRGB(38, 30, 24), Enum.Material.WoodPlanks, m)
+	local lantern = part(Vector3.new(0.8, 1, 0.8), cf * CFrame.new(0, 13.4, -0.8), Color3.fromRGB(255, 196, 130), Enum.Material.Neon, m)
+	lantern.CastShadow = false
+	local light = Instance.new("SpotLight")
+	light.Face = Enum.NormalId.Bottom
+	light.Angle = 80
+	light.Range = 16
+	light.Brightness = 1.6
+	light.Color = Color3.fromRGB(255, 200, 140)
+	light.Parent = lantern
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0.6
+	gui.Parent = panel
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.Position = UDim2.fromScale(0.05, 0.02)
+	title.Size = UDim2.fromScale(0.9, 0.11)
+	title.Font = Enum.Font.Merriweather
+	title.TextScaled = true
+	title.TextColor3 = Color3.fromRGB(236, 226, 204)
+	title.Text = "THE LONGEST NIGHTS"
+	title.Parent = gui
+	local note = Instance.new("TextLabel")
+	note.BackgroundTransparency = 1
+	note.Position = UDim2.fromScale(0.05, 0.13)
+	note.Size = UDim2.fromScale(0.9, 0.05)
+	note.Font = Enum.Font.SpecialElite
+	note.TextScaled = true
+	note.TextColor3 = Color3.fromRGB(190, 90, 80)
+	note.Text = "the furthest anyone has made it"
+	note.Parent = gui
+	local rows: { TextLabel } = {}
+	for i = 1, ROWS do
+		local row = Instance.new("TextLabel")
+		row.BackgroundTransparency = if i % 2 == 0 then 1 else 0.85
+		row.BackgroundColor3 = Color3.fromRGB(255, 240, 220)
+		row.BorderSizePixel = 0
+		row.Position = UDim2.fromScale(0.06, 0.2 + (i - 1) * 0.078)
+		row.Size = UDim2.fromScale(0.88, 0.072)
+		row.Font = if i <= 3 then Enum.Font.GothamBold else Enum.Font.GothamMedium
+		row.TextScaled = true
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextColor3 = if i == 1 then Color3.fromRGB(255, 210, 120)
+			elseif i <= 3 then Color3.fromRGB(230, 214, 190)
+			else Color3.fromRGB(200, 196, 188)
+		row.Text = ""
+		row.Parent = gui
+		table.insert(rows, row)
+	end
+	return rows, note
+end
+
+function LobbyBoard.start()
+	-- Beside the ranger station, turned toward the fire.
+	local cf = CFrame.lookAt(Vector3.new(-22, 0, -31), Vector3.new(0, 0, -6))
+	local rows, note = build(cf)
+	task.spawn(function()
+		while true do
+			local list, ok = Leaderboard.top(ROWS)
+			if not ok then
+				note.Text = if RunService:IsStudio() then "shows up in the published game" else "the forest is quiet... try again soon"
+			else
+				note.Text = "the furthest anyone has made it"
+			end
+			for i, row in rows do
+				local e = list[i]
+				row.Text = if e then string.format("  %d.  %s  —  night %d", i, nameOf(e.userId), e.night) elseif i == 1 and ok then "  Nobody yet. Be the first." else ""
+			end
+			task.wait(REFRESH_SECONDS)
+		end
+	end)
+end
+
+return LobbyBoard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">LobbyMap</string>
           <string name="Source"><![CDATA[--!strict
@@ -4935,7 +5205,7 @@ return LobbyMap
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">LobbyProfile</string>
           <string name="Source"><![CDATA[--!strict
@@ -4954,6 +5224,8 @@ local Cosmetics = require(Shared.Cosmetics)
 local Missions = require(Shared.Missions)
 local Progression = require(Shared.Progression)
 local SaveData = require(Shared.SaveData)
+
+local Leaderboard = require(script.Parent.Leaderboard)
 
 local LobbyProfile = {}
 
@@ -5009,6 +5281,11 @@ local function load(player: Player)
 	player:SetAttribute("Level", level)
 	player:SetAttribute("Title", if title and title.text then title.text else "")
 	player:SetAttribute("BestNight", profile.stats.BestNight or 0)
+	-- Saves from before the board existed still get on it. The value comes
+	-- from the server-side save, never from the client.
+	if (profile.stats.BestNight or 0) > 0 then
+		Leaderboard.submit(player.UserId, profile.stats.BestNight)
+	end
 	player:SetAttribute("DataLoaded", true) -- lifts the loading screen
 end
 
@@ -5039,7 +5316,7 @@ return LobbyProfile
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">LobbyTrucks</string>
           <string name="Source"><![CDATA[--!strict
@@ -5536,7 +5813,7 @@ return LobbyTrucks
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Script" referent="42">
+      <Item class="Script" referent="44">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -5550,6 +5827,8 @@ local Players = game:GetService("Players")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Remotes = require(Shared.Remotes)
 
+local Leaderboard = require(script.Parent.Leaderboard)
+local LobbyBoard = require(script.Parent.LobbyBoard)
 local LobbyMap = require(script.Parent.LobbyMap)
 local LobbyProfile = require(script.Parent.LobbyProfile)
 local LobbyTrucks = require(script.Parent.LobbyTrucks)
@@ -5567,6 +5846,8 @@ Remotes.init("lobby")
 local info = LobbyMap.build()
 LobbyProfile.start()
 LobbyTrucks.start(info.trucks)
+LobbyBoard.start()
+Leaderboard.start()
 
 Players.CharacterAutoLoads = true
 for _, player in Players:GetPlayers() do
@@ -5586,7 +5867,7 @@ print("[99 Nights] Lobby ready")
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">Guard</string>
           <string name="Source"><![CDATA[--!strict
@@ -5657,7 +5938,127 @@ return Guard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="46">
+        <Properties>
+          <string name="Name">Leaderboard</string>
+          <string name="Source"><![CDATA[--!strict
+-- Leaderboard: the furthest night each survivor has reached, kept in an
+-- OrderedDataStore. Forest servers write it (only ever from the server's own
+-- night count, never from a client); the lobby reads the top 10 for its
+-- board. Used by both places.
+
+local DataStoreService = game:GetService("DataStoreService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local SaveData = require(Shared.SaveData)
+
+local Leaderboard = {}
+
+export type Entry = { userId: number, night: number }
+
+local FLUSH_SECONDS = 30
+local MAX_NIGHT = 999
+
+local store: OrderedDataStore? = nil
+local storeTried = false
+local pending: { [number]: number } = {}
+
+local function getStore(): OrderedDataStore?
+	if not storeTried then
+		storeTried = true
+		local ok, ds = pcall(function()
+			return DataStoreService:GetOrderedDataStore(SaveData.LeaderboardName)
+		end)
+		if ok then
+			store = ds
+		else
+			warn("[Leaderboard] ordered store unavailable: " .. tostring(ds))
+		end
+	end
+	return store
+end
+
+-- Remember a new best; written within FLUSH_SECONDS (batched, so a busy
+-- night can't blow the DataStore budget).
+function Leaderboard.submit(userId: number, night: number)
+	if userId <= 0 or night ~= night then
+		return -- Studio test players have negative ids
+	end
+	local n = math.clamp(math.floor(night), 0, MAX_NIGHT)
+	pending[userId] = math.max(pending[userId] or 0, n)
+end
+
+local function flush()
+	local s = getStore()
+	if not s then
+		table.clear(pending)
+		return
+	end
+	local batch = pending
+	pending = {}
+	for userId, night in batch do
+		local ok, err = pcall(function()
+			local transform = function(old: any): any
+				local current = if typeof(old) == "number" then old else 0
+				if night <= current then
+					return nil -- keep the higher score; no write
+				end
+				return night
+			end
+			s:UpdateAsync(tostring(userId), transform :: any)
+		end)
+		if not ok then
+			warn("[Leaderboard] write failed: " .. tostring(err))
+			pending[userId] = math.max(pending[userId] or 0, night) -- try again next flush
+		end
+	end
+end
+
+-- The best `count` survivors, highest night first. Empty on failure.
+function Leaderboard.top(count: number): ({ Entry }, boolean)
+	local s = getStore()
+	if not s then
+		return {}, false
+	end
+	local list: { Entry } = {}
+	local ok, err = pcall(function()
+		local pages = s:GetSortedAsync(false, math.clamp(count, 1, 100))
+		for _, item in pages:GetCurrentPage() do
+			local id = tonumber((item :: any).key)
+			local value = (item :: any).value
+			if id and typeof(value) == "number" then
+				table.insert(list, { userId = id, night = value })
+			end
+		end
+	end)
+	if not ok then
+		warn("[Leaderboard] read failed: " .. tostring(err))
+	end
+	return list, ok
+end
+
+-- Forest servers: write batches in the background, and once more at shutdown.
+function Leaderboard.start()
+	task.spawn(function()
+		while true do
+			task.wait(FLUSH_SECONDS)
+			if next(pending) then
+				flush()
+			end
+		end
+	end)
+	game:BindToClose(function()
+		if next(pending) then
+			flush()
+		end
+	end)
+end
+
+return Leaderboard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">PlaceLinks</string>
           <string name="Source"><![CDATA[--!strict
@@ -5741,7 +6142,7 @@ return PlaceLinks
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">RateLimiter</string>
           <string name="Source"><![CDATA[--!strict
@@ -5781,7 +6182,7 @@ return RateLimiter
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Security</string>
           <string name="Source"><![CDATA[--!strict
@@ -5851,36 +6252,36 @@ return Security
       </Item>
     </Item>
   </Item>
-  <Item class="SoundService" referent="47">
+  <Item class="SoundService" referent="50">
     <Properties>
       <string name="Name">SoundService</string>
     </Properties>
-    <Item class="SoundGroup" referent="48">
+    <Item class="SoundGroup" referent="51">
       <Properties>
         <string name="Name">Ambience</string>
         <float name="Volume">0.8</float>
       </Properties>
     </Item>
-    <Item class="SoundGroup" referent="49">
+    <Item class="SoundGroup" referent="52">
       <Properties>
         <string name="Name">SFX</string>
         <float name="Volume">1</float>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="50">
+  <Item class="StarterPlayer" referent="53">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="51">
+    <Item class="StarterPlayerScripts" referent="54">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="52">
+      <Item class="Folder" referent="55">
         <Properties>
           <string name="Name">LobbyClient</string>
         </Properties>
-        <Item class="ModuleScript" referent="53">
+        <Item class="ModuleScript" referent="56">
           <Properties>
             <string name="Name">LobbyUI</string>
             <string name="Source"><![CDATA[--!strict
@@ -6284,7 +6685,7 @@ return LobbyUI
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="54">
+        <Item class="ModuleScript" referent="57">
           <Properties>
             <string name="Name">LobbyWatcher</string>
             <string name="Source"><![CDATA[--!strict
@@ -6392,7 +6793,7 @@ return LobbyWatcher
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="55">
+        <Item class="LocalScript" referent="58">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -6490,7 +6891,7 @@ LobbyWatcher.start()
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="56">
+        <Item class="ModuleScript" referent="59">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -6722,7 +7123,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="57">
+        <Item class="ModuleScript" referent="60">
           <Properties>
             <string name="Name">MonsterModels</string>
             <string name="Source"><![CDATA[--!strict
@@ -7554,7 +7955,7 @@ return MonsterModels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="58">
+        <Item class="ModuleScript" referent="61">
           <Properties>
             <string name="Name">UI</string>
             <string name="Source"><![CDATA[--!strict
@@ -7720,13 +8121,13 @@ return UI
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="59">
+  <Item class="Workspace" referent="62">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="60">
+    <Item class="Terrain" referent="63">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

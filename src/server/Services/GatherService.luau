@@ -16,6 +16,7 @@ local Remotes = require(Shared.Remotes)
 
 local DayNightService = require(script.Parent.DayNightService)
 local InventoryService = require(script.Parent.InventoryService)
+local HeldItemService = require(script.Parent.HeldItemService)
 local SurvivalService = require(script.Parent.SurvivalService)
 local NoiseService = require(script.Parent.NoiseService)
 local Damage = require(script.Parent.Parent.Damage)
@@ -162,6 +163,7 @@ local function onGather(player: Player, node: unknown)
 		Fx.emit("Fibre", info.center)
 	end
 	NoiseService.emit(info.center, if info.kind == "FiberBush" then 0.35 else 0.7)
+	HeldItemService.acted(player, info.kind)
 	if left <= 0 then
 		depleted[node] = DayNightService.getDay()
 		hide(node, info)
