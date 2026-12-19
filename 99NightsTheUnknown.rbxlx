@@ -8322,7 +8322,7 @@ return GatherService
             <string name="Name">HeldItemService</string>
             <string name="Source"><![CDATA[--!strict
 -- HeldItemService: what each survivor visibly holds, and their swings.
--- Sets attributes on the character that every client draws (HeldController):
+-- Sets attributes on the character that every client draws (PoseController):
 --   Held       item id in hand ("" = bare hand)
 --   Swing      a counter, +1 for each real (server-accepted) swing
 --   SwingKind  chop | mine | stab | punch | pull
@@ -20566,6 +20566,14 @@ function PoseController.start()
 		local now = os.clock()
 		local camera = Workspace.CurrentCamera
 		local camPos = if camera then camera.CFrame.Position else Vector3.zero
+		-- With streaming, a far survivor's body leaves this client and comes
+		-- back later without a new CharacterAdded: pick it up again here.
+		for _, p in Players:GetPlayers() do
+			local character = p.Character
+			if character and not rigs[character] and character:IsDescendantOf(Workspace) then
+				addRig(p, character)
+			end
+		end
 		for _, rig in rigs do
 			-- Far-away survivors aren't worth posing every frame.
 			local hrp = rig.character:FindFirstChild("HumanoidRootPart")

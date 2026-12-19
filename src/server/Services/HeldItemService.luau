@@ -1,6 +1,6 @@
 --!strict
 -- HeldItemService: what each survivor visibly holds, and their swings.
--- Sets attributes on the character that every client draws (HeldController):
+-- Sets attributes on the character that every client draws (PoseController):
 --   Held       item id in hand ("" = bare hand)
 --   Swing      a counter, +1 for each real (server-accepted) swing
 --   SwingKind  chop | mine | stab | punch | pull
