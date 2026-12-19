@@ -4,6 +4,7 @@
 -- mobile and tablets. The server decides whether a request is honoured.
 
 local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -54,6 +55,13 @@ function InputController.start()
 	end, true, Enum.KeyCode.F, Enum.KeyCode.ButtonY)
 	ContextActionService:SetTitle("Flashlight", "LIGHT")
 	ContextActionService:SetPosition("Flashlight", UDim2.new(1, -95, 1, -210))
+
+	-- A new life starts walking (the server resets sprint on respawn too), so
+	-- the first tap on RUN after respawning runs instead of doing nothing.
+	Players.LocalPlayer.CharacterAdded:Connect(function()
+		sprinting = false
+		touchSprintToggled = false
+	end)
 
 	-- Releasing focus (alt-tab, menus) must not leave the player sprinting.
 	UserInputService.WindowFocusReleased:Connect(function()
