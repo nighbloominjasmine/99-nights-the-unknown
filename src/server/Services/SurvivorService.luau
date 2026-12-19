@@ -336,11 +336,19 @@ function SurvivorService.startVisitor()
 			notify:FireClient(player, { text = "It presses something warm into your hand. That wasn't the deal.", kind = "omen" })
 		else
 			local mult = if roll > 0.9 then 2 else 1
+			local overflow = false
 			for id, n in offer.get do
-				InventoryService.give(player, id, n * mult)
+				-- A full backpack doesn't swallow what you paid for: the rest
+				-- goes to camp storage.
+				local given = InventoryService.give(player, id, n * mult)
+				if given < n * mult then
+					InventoryService.addToStorage(id, n * mult - given)
+					overflow = true
+				end
 			end
 			notify:FireClient(player, {
-				text = if mult > 1 then "It gives you more than it promised. Why?" else "The trade is done. It doesn't blink.",
+				text = (if mult > 1 then "It gives you more than it promised. Why?" else "The trade is done. It doesn't blink.")
+					.. (if overflow then " (Your pack was full: the rest went to camp storage.)" else ""),
 				kind = "omen",
 			})
 		end

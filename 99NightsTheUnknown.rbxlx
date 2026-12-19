@@ -6373,6 +6373,12 @@ function BuildService.init(info: MapBuilder.MapInfo)
 		if not model then
 			return
 		end
+		-- Never trust the trigger alone: the player has to be up and next to it.
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if Damage.isDown(player) or not root or (root.Position - model:GetPivot().Position).Magnitude > prompt.MaxActivationDistance + 8 then
+			return
+		end
 		if prompt.Name == "Dismantle" then
 			onDismantle(model, player)
 		elseif prompt.Name == "Rearm" then
@@ -12571,7 +12577,10 @@ end
 
 local function stepMonster(m: Monster, infos: { PlayerInfo }, heat: { MonsterBrain.Heat }, noises: { NoiseService.Noise }, dt: number)
 	local now = os.clock()
-	local isNight = DayNightService.isNight()
+	-- Ambushes (the ending's waves at dawn, a lure's trap) are sent by the
+	-- forest: they hunt as at night even in daylight. Otherwise a Watcher sent
+	-- at the landing pad by day would only stand and watch.
+	local isNight = DayNightService.isNight() or m.role == "ambush"
 
 	-- Day watchers vanish once far from everyone or after their time is up.
 	if m.despawnAt and now >= m.despawnAt then
@@ -14585,11 +14594,19 @@ function SurvivorService.startVisitor()
 			notify:FireClient(player, { text = "It presses something warm into your hand. That wasn't the deal.", kind = "omen" })
 		else
 			local mult = if roll > 0.9 then 2 else 1
+			local overflow = false
 			for id, n in offer.get do
-				InventoryService.give(player, id, n * mult)
+				-- A full backpack doesn't swallow what you paid for: the rest
+				-- goes to camp storage.
+				local given = InventoryService.give(player, id, n * mult)
+				if given < n * mult then
+					InventoryService.addToStorage(id, n * mult - given)
+					overflow = true
+				end
 			end
 			notify:FireClient(player, {
-				text = if mult > 1 then "It gives you more than it promised. Why?" else "The trade is done. It doesn't blink.",
+				text = (if mult > 1 then "It gives you more than it promised. Why?" else "The trade is done. It doesn't blink.")
+					.. (if overflow then " (Your pack was full: the rest went to camp storage.)" else ""),
 				kind = "omen",
 			})
 		end

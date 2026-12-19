@@ -667,7 +667,10 @@ end
 
 local function stepMonster(m: Monster, infos: { PlayerInfo }, heat: { MonsterBrain.Heat }, noises: { NoiseService.Noise }, dt: number)
 	local now = os.clock()
-	local isNight = DayNightService.isNight()
+	-- Ambushes (the ending's waves at dawn, a lure's trap) are sent by the
+	-- forest: they hunt as at night even in daylight. Otherwise a Watcher sent
+	-- at the landing pad by day would only stand and watch.
+	local isNight = DayNightService.isNight() or m.role == "ambush"
 
 	-- Day watchers vanish once far from everyone or after their time is up.
 	if m.despawnAt and now >= m.despawnAt then

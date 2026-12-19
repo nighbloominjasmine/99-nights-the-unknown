@@ -373,6 +373,12 @@ function BuildService.init(info: MapBuilder.MapInfo)
 		if not model then
 			return
 		end
+		-- Never trust the trigger alone: the player has to be up and next to it.
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if Damage.isDown(player) or not root or (root.Position - model:GetPivot().Position).Magnitude > prompt.MaxActivationDistance + 8 then
+			return
+		end
 		if prompt.Name == "Dismantle" then
 			onDismantle(model, player)
 		elseif prompt.Name == "Rearm" then
