@@ -24,11 +24,25 @@ Remotes.init("lobby")
 
 -- Characters wait (CharacterAutoLoads = false in lobby.project.json) until
 -- the clearing exists, so nobody spawns into the void.
-local info = LobbyMap.build()
-LobbyProfile.start()
-LobbyTrucks.start(info.trucks)
-LobbyBoard.start()
-Leaderboard.start()
+-- Each part on its own: one that throws is reported in Output, and players
+-- still get their characters (instead of a black screen).
+local function safely(name: string, fn: (...any) -> ...any, ...: any)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		warn(string.format("[99 Nights] %s failed: %s", name, tostring(err)))
+	end
+end
+
+local okMap, info = pcall(LobbyMap.build)
+if not okMap then
+	warn("[99 Nights] LobbyMap.build failed: " .. tostring(info))
+end
+safely("LobbyProfile.start", LobbyProfile.start)
+if okMap then
+	safely("LobbyTrucks.start", LobbyTrucks.start, info.trucks)
+end
+safely("LobbyBoard.start", LobbyBoard.start)
+safely("Leaderboard.start", Leaderboard.start)
 
 Players.CharacterAutoLoads = true
 for _, player in Players:GetPlayers() do

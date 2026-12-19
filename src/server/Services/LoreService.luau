@@ -43,8 +43,10 @@ local function titleCase(s: string): string
 	return table.concat(words, " ")
 end
 
+local wired: { [Instance]: boolean } = {}
+
 local function setupPage(part: Instance)
-	if not part:IsA("BasePart") then
+	if not part:IsA("BasePart") or wired[part] then
 		return
 	end
 	local prompt = part:FindFirstChild("Read") :: ProximityPrompt?
@@ -52,6 +54,7 @@ local function setupPage(part: Instance)
 	if not prompt or typeof(id) ~= "string" or not Lore.byId[id] then
 		return
 	end
+	wired[part] = true
 	prompt.Triggered:Connect(function(player: Player)
 		local root = rootOf(player)
 		if not root or (root.Position - part.Position).Magnitude > prompt.MaxActivationDistance + 4 then
@@ -65,7 +68,9 @@ end
 local function checkPlaces()
 	for _, player in Players:GetPlayers() do
 		local root = rootOf(player)
-		if not root then
+		-- Wait for the profile, or a place found in the first seconds would
+		-- never be saved.
+		if not root or not ProgressionService.isLoaded(player) then
 			continue
 		end
 		local loc = Locations.at(root.Position)
@@ -97,6 +102,7 @@ function LoreService.start()
 	for _, part in CollectionService:GetTagged("LorePage") do
 		setupPage(part)
 	end
+	CollectionService:GetInstanceAddedSignal("LorePage"):Connect(setupPage)
 	Players.PlayerRemoving:Connect(function(player)
 		visited[player] = nil
 	end)

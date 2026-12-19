@@ -1396,25 +1396,65 @@ end
 
 ------------------------------------------------------------------------------
 
+-- Runs one optional part of the map. If it throws, the error goes to Output
+-- and the map is built without it, so the game still starts.
+local function step(name: string, fn: () -> ())
+	local ok, err = pcall(fn)
+	if not ok then
+		warn(string.format("[MapBuilder] %s failed: %s", name, tostring(err)))
+	end
+end
+
+local function try<T>(name: string, fallback: T, fn: () -> T): T
+	local ok, result = pcall(fn)
+	if not ok then
+		warn(string.format("[MapBuilder] %s failed: %s", name, tostring(result)))
+		return fallback
+	end
+	return result
+end
+
 function MapBuilder.build(): MapInfo
 	local started = os.clock()
 	local map = Workspace:FindFirstChild("Map") or folder("Map", Workspace)
 	local camps = Workspace:FindFirstChild("Camps") or folder("Camps", Workspace)
 
+	-- The ground and the camp are needed for anything to work at all.
 	buildTerrain()
-	Landmarks.shapeTerrain()
+	step("Landmarks.shapeTerrain", Landmarks.shapeTerrain)
 	local spawnPad, lights, radio, mainFire = buildCamp(camps)
-	buildCrashSite(map)
-	buildVillage(map)
-	local treeCount = buildForest(map)
-	buildScatter(map)
-	local generators = buildGenerators(map)
-	local sites = buildSignalSites(map)
-	buildLootCrates(map)
-	local landmarks = Landmarks.build(map)
-	buildLocationMarkers(map)
-	buildBoundary(map)
-	local spots = survivorSpots()
+	-- Everything else is scenery: build what works.
+	step("crash site", function()
+		buildCrashSite(map)
+	end)
+	step("village", function()
+		buildVillage(map)
+	end)
+	local treeCount = try("forest", 0, function()
+		return buildForest(map)
+	end)
+	step("scatter", function()
+		buildScatter(map)
+	end)
+	local generators = try("generators", {}, function()
+		return buildGenerators(map)
+	end)
+	local sites = try("signal sites", {}, function()
+		return buildSignalSites(map)
+	end)
+	step("loot crates", function()
+		buildLootCrates(map)
+	end)
+	local landmarks = try("landmarks", Landmarks.fallbackInfo(), function()
+		return Landmarks.build(map)
+	end)
+	step("location markers", function()
+		buildLocationMarkers(map)
+	end)
+	step("boundary", function()
+		buildBoundary(map)
+	end)
+	local spots = try("survivor spots", {}, survivorSpots)
 
 	print(string.format("[MapBuilder] Built map with %d trees in %.1fs", treeCount, os.clock() - started))
 

@@ -12,6 +12,7 @@ rojo sourcemap lobby.project.json -o lobby-sourcemap.json
 rojo build lobby.project.json -o Lobby.rbxlx
 luau-lsp analyze --definitions="${ROBLOX_DEFS}" --sourcemap=lobby-sourcemap.json src/lobby
 python3 tools/audit-remotes.py
+python3 tools/audit-names.py
 luau tests/NightPlanner.spec.luau
 luau tests/TimeUtil.spec.luau
 luau tests/Inventory.spec.luau

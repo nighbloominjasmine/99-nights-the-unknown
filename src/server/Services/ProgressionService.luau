@@ -386,6 +386,12 @@ function ProgressionService.runStats(player: Player): { [string]: number }
 	return table.clone(runTotals[player.UserId] or {})
 end
 
+-- Is this player's saved profile loaded yet? (Finds made before that can't
+-- be saved, so callers wait.)
+function ProgressionService.isLoaded(player: Player): boolean
+	return DataService.get(player) ~= nil
+end
+
 -- Has this player found `key` before (in any run)?
 function ProgressionService.has(player: Player, key: string): boolean
 	local profile = DataService.get(player)

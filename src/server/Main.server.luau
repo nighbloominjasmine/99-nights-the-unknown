@@ -49,47 +49,59 @@ Remotes.init()
 -- until the forest exists, so nobody spawns into the void.
 local mapInfo = MapBuilder.build()
 
-DayNightService.init()
-SurvivalService.init(mapInfo)
-InventoryService.init()
-GatherService.init()
-BuildService.init(mapInfo)
-SurvivorService.init(mapInfo)
-MonsterService.init(mapInfo)
-DownedService.init()
-PartyService.init()
-TradeService.init()
-DataService.init()
-ProgressionService.init()
-MonetizationService.init()
-AntiCheatService.init()
-LobbyLink.init()
-LoreService.init()
-EndingService.init(mapInfo)
-VoicesService.init(mapInfo)
-AnimalService.init(mapInfo)
-EventDirector.init(mapInfo)
+-- Every service starts on its own: if one of them throws, it is reported in
+-- Output and the rest of the game (and above all the characters) still loads.
+-- Without this, one error here would leave everyone on a black screen.
+local failed: { string } = {}
+local function safely(name: string, fn: (...any) -> ...any, ...: any)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		table.insert(failed, name)
+		warn(string.format("[99 Nights] %s failed: %s\n%s", name, tostring(err), debug.traceback()))
+	end
+end
 
-SurvivalService.start()
-InventoryService.start()
-HeldItemService.start()
-GatherService.start()
-BuildService.start()
-SurvivorService.start()
-MonsterService.start()
-DownedService.start()
-PartyService.start()
-TradeService.start()
-ProgressionService.start() -- before DataService, so it hears every Loaded
-MonetizationService.start() -- same
-AntiCheatService.start()
-LobbyLink.start()
-LoreService.start()
-EndingService.start()
-AnimalService.start()
-DataService.start()
-EventDirector.start()
-DayNightService.start()
+safely("DayNightService.init", DayNightService.init)
+safely("SurvivalService.init", SurvivalService.init, mapInfo)
+safely("InventoryService.init", InventoryService.init)
+safely("GatherService.init", GatherService.init)
+safely("BuildService.init", BuildService.init, mapInfo)
+safely("SurvivorService.init", SurvivorService.init, mapInfo)
+safely("MonsterService.init", MonsterService.init, mapInfo)
+safely("DownedService.init", DownedService.init)
+safely("PartyService.init", PartyService.init)
+safely("TradeService.init", TradeService.init)
+safely("DataService.init", DataService.init)
+safely("ProgressionService.init", ProgressionService.init)
+safely("MonetizationService.init", MonetizationService.init)
+safely("AntiCheatService.init", AntiCheatService.init)
+safely("LobbyLink.init", LobbyLink.init)
+safely("LoreService.init", LoreService.init)
+safely("EndingService.init", EndingService.init, mapInfo)
+safely("VoicesService.init", VoicesService.init, mapInfo)
+safely("AnimalService.init", AnimalService.init, mapInfo)
+safely("EventDirector.init", EventDirector.init, mapInfo)
+
+safely("SurvivalService.start", SurvivalService.start)
+safely("InventoryService.start", InventoryService.start)
+safely("HeldItemService.start", HeldItemService.start)
+safely("GatherService.start", GatherService.start)
+safely("BuildService.start", BuildService.start)
+safely("SurvivorService.start", SurvivorService.start)
+safely("MonsterService.start", MonsterService.start)
+safely("DownedService.start", DownedService.start)
+safely("PartyService.start", PartyService.start)
+safely("TradeService.start", TradeService.start)
+safely("ProgressionService.start", ProgressionService.start) -- before DataService, so it hears every Loaded
+safely("MonetizationService.start", MonetizationService.start) -- same
+safely("AntiCheatService.start", AntiCheatService.start)
+safely("LobbyLink.start", LobbyLink.start)
+safely("LoreService.start", LoreService.start)
+safely("EndingService.start", EndingService.start)
+safely("AnimalService.start", AnimalService.start)
+safely("DataService.start", DataService.start)
+safely("EventDirector.start", EventDirector.start)
+safely("DayNightService.start", DayNightService.start)
 
 Players.CharacterAutoLoads = true
 for _, player in Players:GetPlayers() do
@@ -126,6 +138,10 @@ if RunService:IsStudio() then
 	end)
 end
 
-Perf.start()
-Leaderboard.start()
-print("[99 Nights] Server ready")
+safely("Perf.start", Perf.start)
+safely("Leaderboard.start", Leaderboard.start)
+if #failed > 0 then
+	warn("[99 Nights] Server ready, but these parts failed (see the errors above): " .. table.concat(failed, ", "))
+else
+	print("[99 Nights] Server ready")
+end

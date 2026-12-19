@@ -37,7 +37,7 @@ local EndingController = require(Controllers.EndingController)
 local GuideController = require(Controllers.GuideController)
 local AnimalController = require(Controllers.AnimalController)
 
-local all = {
+local all: { any } = {
 	AtmosphereController,
 	HUDController,
 	InputController,
@@ -62,9 +62,51 @@ local all = {
 	AnimalController,
 }
 
-for _, controller in all do
-	controller.init()
+local names: { [any]: string } = {}
+for i, name in {
+	"AtmosphereController",
+	"HUDController",
+	"InputController",
+	"InventoryClient",
+	"MonsterController",
+	"GatherController",
+	"BuildController",
+	"BackpackController",
+	"TeammateController",
+	"SocialController",
+	"ProgressionController",
+	"FxController",
+	"SoundscapeController",
+	"FeedbackController",
+	"SettingsController",
+	"ShopController",
+	"PoseController",
+	"ScareController",
+	"LoreController",
+	"EndingController",
+	"GuideController",
+	"AnimalController",
+} do
+	names[all[i]] = name
 end
+
+-- Each controller on its own: if one throws, it is reported in Output and the
+-- others (the HUD, the camera, the controls) still work.
+local ready: { any } = {}
 for _, controller in all do
-	controller.start()
+	local ok, err = pcall(controller.init)
+	if ok then
+		table.insert(ready, controller)
+	else
+		warn(string.format("[99 Nights] %s.init failed: %s", names[controller], tostring(err)))
+	end
+end
+for _, controller in ready do
+	-- Started in its own thread, so one that waits can't hold up the rest.
+	task.spawn(function()
+		local ok, err = pcall(controller.start)
+		if not ok then
+			warn(string.format("[99 Nights] %s.start failed: %s", names[controller], tostring(err)))
+		end
+	end)
 end

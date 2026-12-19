@@ -53,6 +53,7 @@ local V = {
 local mapInfo: MapBuilder.MapInfo
 local notify: RemoteEvent
 local running = false
+local generation = 0 -- bumped by start/stop, so an old loop can't keep going
 local current: Part? = nil
 local rng = Random.new()
 
@@ -307,11 +308,13 @@ function VoicesService.start(night: number)
 		return
 	end
 	running = true
+	generation += 1
+	local mine = generation
 	task.spawn(function()
 		task.wait(V.FirstAfter)
-		while running do
+		while running and generation == mine do
 			lure(night)
-			if not running then
+			if not running or generation ~= mine then
 				break
 			end
 			task.wait(rng:NextNumber(V.Every[1], V.Every[2]))
@@ -321,6 +324,7 @@ end
 
 function VoicesService.stop()
 	running = false
+	generation += 1
 	local wisp = current
 	if wisp and wisp.Parent then
 		fade(wisp)

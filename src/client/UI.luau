@@ -90,8 +90,10 @@ function UI.button(props: { [string]: any }): TextButton
 	return button
 end
 
--- Scales a ScreenGui to the viewport (phones get a smaller, still-legible
--- UI), times the player's own UI scale setting.
+-- Scales a ScreenGui (or one window inside it) to the viewport (phones get
+-- a smaller, still-legible UI), times the player's own UI scale setting.
+-- Put it on the window, not the ScreenGui, when the ScreenGui also has a
+-- full-screen backdrop that must keep covering the screen.
 local userScale = 1
 local scaled: { UIScale } = {}
 
@@ -103,7 +105,7 @@ local function rescale(scale: UIScale)
 	end
 end
 
-function UI.autoScale(gui: ScreenGui)
+function UI.autoScale(gui: Instance)
 	local scale = UI.make("UIScale", { Parent = gui }) :: UIScale
 	table.insert(scaled, scale)
 	rescale(scale)

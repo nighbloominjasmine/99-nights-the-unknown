@@ -6378,11 +6378,25 @@ Remotes.init("lobby")
 
 -- Characters wait (CharacterAutoLoads = false in lobby.project.json) until
 -- the clearing exists, so nobody spawns into the void.
-local info = LobbyMap.build()
-LobbyProfile.start()
-LobbyTrucks.start(info.trucks)
-LobbyBoard.start()
-Leaderboard.start()
+-- Each part on its own: one that throws is reported in Output, and players
+-- still get their characters (instead of a black screen).
+local function safely(name: string, fn: (...any) -> ...any, ...: any)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		warn(string.format("[99 Nights] %s failed: %s", name, tostring(err)))
+	end
+end
+
+local okMap, info = pcall(LobbyMap.build)
+if not okMap then
+	warn("[99 Nights] LobbyMap.build failed: " .. tostring(info))
+end
+safely("LobbyProfile.start", LobbyProfile.start)
+if okMap then
+	safely("LobbyTrucks.start", LobbyTrucks.start, info.trucks)
+end
+safely("LobbyBoard.start", LobbyBoard.start)
+safely("Leaderboard.start", Leaderboard.start)
 
 Players.CharacterAutoLoads = true
 for _, player in Players:GetPlayers() do
@@ -8585,8 +8599,10 @@ function UI.button(props: { [string]: any }): TextButton
 	return button
 end
 
--- Scales a ScreenGui to the viewport (phones get a smaller, still-legible
--- UI), times the player's own UI scale setting.
+-- Scales a ScreenGui (or one window inside it) to the viewport (phones get
+-- a smaller, still-legible UI), times the player's own UI scale setting.
+-- Put it on the window, not the ScreenGui, when the ScreenGui also has a
+-- full-screen backdrop that must keep covering the screen.
 local userScale = 1
 local scaled: { UIScale } = {}
 
@@ -8598,7 +8614,7 @@ local function rescale(scale: UIScale)
 	end
 end
 
-function UI.autoScale(gui: ScreenGui)
+function UI.autoScale(gui: Instance)
 	local scale = UI.make("UIScale", { Parent = gui }) :: UIScale
 	table.insert(scaled, scale)
 	rescale(scale)

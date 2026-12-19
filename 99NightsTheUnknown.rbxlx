@@ -5044,47 +5044,59 @@ Remotes.init()
 -- until the forest exists, so nobody spawns into the void.
 local mapInfo = MapBuilder.build()
 
-DayNightService.init()
-SurvivalService.init(mapInfo)
-InventoryService.init()
-GatherService.init()
-BuildService.init(mapInfo)
-SurvivorService.init(mapInfo)
-MonsterService.init(mapInfo)
-DownedService.init()
-PartyService.init()
-TradeService.init()
-DataService.init()
-ProgressionService.init()
-MonetizationService.init()
-AntiCheatService.init()
-LobbyLink.init()
-LoreService.init()
-EndingService.init(mapInfo)
-VoicesService.init(mapInfo)
-AnimalService.init(mapInfo)
-EventDirector.init(mapInfo)
+-- Every service starts on its own: if one of them throws, it is reported in
+-- Output and the rest of the game (and above all the characters) still loads.
+-- Without this, one error here would leave everyone on a black screen.
+local failed: { string } = {}
+local function safely(name: string, fn: (...any) -> ...any, ...: any)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		table.insert(failed, name)
+		warn(string.format("[99 Nights] %s failed: %s\n%s", name, tostring(err), debug.traceback()))
+	end
+end
 
-SurvivalService.start()
-InventoryService.start()
-HeldItemService.start()
-GatherService.start()
-BuildService.start()
-SurvivorService.start()
-MonsterService.start()
-DownedService.start()
-PartyService.start()
-TradeService.start()
-ProgressionService.start() -- before DataService, so it hears every Loaded
-MonetizationService.start() -- same
-AntiCheatService.start()
-LobbyLink.start()
-LoreService.start()
-EndingService.start()
-AnimalService.start()
-DataService.start()
-EventDirector.start()
-DayNightService.start()
+safely("DayNightService.init", DayNightService.init)
+safely("SurvivalService.init", SurvivalService.init, mapInfo)
+safely("InventoryService.init", InventoryService.init)
+safely("GatherService.init", GatherService.init)
+safely("BuildService.init", BuildService.init, mapInfo)
+safely("SurvivorService.init", SurvivorService.init, mapInfo)
+safely("MonsterService.init", MonsterService.init, mapInfo)
+safely("DownedService.init", DownedService.init)
+safely("PartyService.init", PartyService.init)
+safely("TradeService.init", TradeService.init)
+safely("DataService.init", DataService.init)
+safely("ProgressionService.init", ProgressionService.init)
+safely("MonetizationService.init", MonetizationService.init)
+safely("AntiCheatService.init", AntiCheatService.init)
+safely("LobbyLink.init", LobbyLink.init)
+safely("LoreService.init", LoreService.init)
+safely("EndingService.init", EndingService.init, mapInfo)
+safely("VoicesService.init", VoicesService.init, mapInfo)
+safely("AnimalService.init", AnimalService.init, mapInfo)
+safely("EventDirector.init", EventDirector.init, mapInfo)
+
+safely("SurvivalService.start", SurvivalService.start)
+safely("InventoryService.start", InventoryService.start)
+safely("HeldItemService.start", HeldItemService.start)
+safely("GatherService.start", GatherService.start)
+safely("BuildService.start", BuildService.start)
+safely("SurvivorService.start", SurvivorService.start)
+safely("MonsterService.start", MonsterService.start)
+safely("DownedService.start", DownedService.start)
+safely("PartyService.start", PartyService.start)
+safely("TradeService.start", TradeService.start)
+safely("ProgressionService.start", ProgressionService.start) -- before DataService, so it hears every Loaded
+safely("MonetizationService.start", MonetizationService.start) -- same
+safely("AntiCheatService.start", AntiCheatService.start)
+safely("LobbyLink.start", LobbyLink.start)
+safely("LoreService.start", LoreService.start)
+safely("EndingService.start", EndingService.start)
+safely("AnimalService.start", AnimalService.start)
+safely("DataService.start", DataService.start)
+safely("EventDirector.start", EventDirector.start)
+safely("DayNightService.start", DayNightService.start)
 
 Players.CharacterAutoLoads = true
 for _, player in Players:GetPlayers() do
@@ -5121,9 +5133,13 @@ if RunService:IsStudio() then
 	end)
 end
 
-Perf.start()
-Leaderboard.start()
-print("[99 Nights] Server ready")
+safely("Perf.start", Perf.start)
+safely("Leaderboard.start", Leaderboard.start)
+if #failed > 0 then
+	warn("[99 Nights] Server ready, but these parts failed (see the errors above): " .. table.concat(failed, ", "))
+else
+	print("[99 Nights] Server ready")
+end
 ]]></string>
         </Properties>
       </Item>
@@ -5504,6 +5520,32 @@ local function groundAt(x: number, z: number): (number?, boolean)
 	return hit.Position.Y, hit.Material == Enum.Material.Water
 end
 
+-- Trees, rocks, walls and camp structures block them (terrain slopes are
+-- checked separately in move()).
+local obstacleParams = RaycastParams.new()
+obstacleParams.FilterType = Enum.RaycastFilterType.Exclude
+local EYE_HEIGHT = { Deer = 1.8, Hare = 0.5 }
+
+local function refreshObstacleFilter()
+	local ignore: { Instance } = { folder, Workspace.Terrain }
+	local monsters = Workspace:FindFirstChild("Monsters")
+	if monsters then
+		table.insert(ignore, monsters)
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignore, player.Character)
+		end
+	end
+	obstacleParams.FilterDescendantsInstances = ignore
+end
+
+local function blocked(a: Animal, dir: Vector3, distance: number): boolean
+	local origin = a.pos + Vector3.new(0, EYE_HEIGHT[a.kind.id] or 1, 0)
+	local hit = Workspace:Raycast(origin, dir * distance, obstacleParams)
+	return hit ~= nil and hit.Instance.CanCollide
+end
+
 local function count(): number
 	local n = 0
 	for _, a in animals do
@@ -5619,6 +5661,9 @@ local function move(a: Animal, dir: Vector3, speed: number): boolean
 	if math.abs(nx) > 490 or math.abs(nz) > 490 then
 		return false
 	end
+	if blocked(a, dir, speed * TICK + a.kind.radius + 0.5) then
+		return false
+	end
 	local y, water = groundAt(nx, nz)
 	if not y or water or math.abs(y - a.pos.Y) > speed * TICK * 2.5 + 1 then
 		return false
@@ -5631,8 +5676,12 @@ local function move(a: Animal, dir: Vector3, speed: number): boolean
 	return true
 end
 
+local VEER = { math.rad(45), math.rad(-45), math.rad(90), math.rad(-90), math.rad(135), math.rad(-135) }
+local CAMP_KEEP_OUT = 70 -- they don't wander into camp
+
 local function step()
 	local now = os.clock()
+	refreshObstacleFilter()
 	for _, a in animals do
 		if a.dead then
 			continue
@@ -5659,8 +5708,13 @@ local function step()
 							dir = (dir + Vector3.new(-dir.Z, 0, dir.X) * zig).Unit
 						end
 						if not move(a, dir, a.kind.fleeSpeed) then
-							-- Cornered by a slope or water: veer.
-							move(a, Vector3.new(-dir.Z, 0, dir.X), a.kind.fleeSpeed)
+							-- Cornered by a tree, a slope or water: veer round it.
+							for _, angle in VEER do
+								local veer = CFrame.Angles(0, angle, 0):VectorToWorldSpace(dir)
+								if move(a, veer, a.kind.fleeSpeed) then
+									break
+								end
+							end
 						end
 					end
 				end
@@ -5681,7 +5735,15 @@ local function step()
 			if now > a.untilT then
 				local angle = rng:NextNumber(0, math.pi * 2)
 				local r = rng:NextNumber(8, 25)
-				a.goal = a.pos + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+				local goal = a.pos + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+				local fromCamp = flat(goal - mapInfo.campCenter)
+				if fromCamp.Magnitude < CAMP_KEEP_OUT then
+					-- Too close to the fire: wander off the other way.
+					local out = flat(a.pos - mapInfo.campCenter)
+					out = if out.Magnitude > 0.1 then out.Unit else Vector3.new(1, 0, 0)
+					goal = a.pos + out * r
+				end
+				a.goal = goal
 				a.untilT = now + 10
 				setState(a, "Walk")
 			end
@@ -8907,7 +8969,9 @@ local function light(parent: BasePart, color: Color3, range: number, brightness:
 	l.Color = color
 	l.Range = range
 	l.Brightness = brightness
-	l.Shadows = true
+	-- Only the big lights cast shadows: dozens of small shadow-casting lights
+	-- cost a lot of frame time on phones and hardly show.
+	l.Shadows = range >= 14
 	l.Parent = parent
 	if flicker then
 		CollectionService:AddTag(l, "Flicker")
@@ -9838,22 +9902,48 @@ end
 
 ------------------------------------------------------------------------------
 
+-- Where the ending and the Heart point to if the real build failed: the
+-- middle of each place, on the ground.
+function Landmarks.fallbackInfo(): Info
+	local base = Locations.byId.MilitaryBase.pos
+	local heart = Locations.byId.Heart.pos
+	return {
+		helipad = Vector3.new(base.X, groundY(base.X, base.Z) + 1, base.Z),
+		heart = Vector3.new(heart.X, groundY(heart.X, heart.Z) + 6, heart.Z),
+	}
+end
+
+-- Each place is built on its own: if one throws, the error goes to Output
+-- and the others are still built.
+local function safely(name: string, fn: (Instance) -> any, parent: Instance): any
+	local ok, result = pcall(fn, parent)
+	if not ok then
+		warn(string.format("[Landmarks] %s failed: %s", name, tostring(result)))
+		return nil
+	end
+	return result
+end
+
 function Landmarks.build(parent: Instance): Info
 	local f = folder(parent, "Landmarks")
-	buildFacility(f)
+	local fallback = Landmarks.fallbackInfo()
+	safely("Research Facility", buildFacility, f)
 	task.wait()
-	local helipad = buildMilitaryBase(f)
+	local helipad = safely("Military Base", buildMilitaryBase, f)
 	task.wait()
-	buildRuins(f)
-	buildTunnels(f)
+	safely("Ancient Ruins", buildRuins, f)
+	safely("Underground Tunnels", buildTunnels, f)
 	task.wait()
-	buildCaves(f)
-	buildTerritory(f)
+	safely("Hidden Caves", buildCaves, f)
+	safely("Monster Territory", buildTerritory, f)
 	task.wait()
-	local heart = buildHeart(f)
-	buildDock(f)
-	olderPages(f)
-	return { helipad = helipad, heart = heart }
+	local heart = safely("Heart of the Forest", buildHeart, f)
+	safely("Lake dock", buildDock, f)
+	safely("older pages", olderPages, f)
+	return {
+		helipad = if typeof(helipad) == "Vector3" then helipad else fallback.helipad,
+		heart = if typeof(heart) == "Vector3" then heart else fallback.heart,
+	}
 end
 
 return Landmarks
@@ -9980,8 +10070,10 @@ local function titleCase(s: string): string
 	return table.concat(words, " ")
 end
 
+local wired: { [Instance]: boolean } = {}
+
 local function setupPage(part: Instance)
-	if not part:IsA("BasePart") then
+	if not part:IsA("BasePart") or wired[part] then
 		return
 	end
 	local prompt = part:FindFirstChild("Read") :: ProximityPrompt?
@@ -9989,6 +10081,7 @@ local function setupPage(part: Instance)
 	if not prompt or typeof(id) ~= "string" or not Lore.byId[id] then
 		return
 	end
+	wired[part] = true
 	prompt.Triggered:Connect(function(player: Player)
 		local root = rootOf(player)
 		if not root or (root.Position - part.Position).Magnitude > prompt.MaxActivationDistance + 4 then
@@ -10002,7 +10095,9 @@ end
 local function checkPlaces()
 	for _, player in Players:GetPlayers() do
 		local root = rootOf(player)
-		if not root then
+		-- Wait for the profile, or a place found in the first seconds would
+		-- never be saved.
+		if not root or not ProgressionService.isLoaded(player) then
 			continue
 		end
 		local loc = Locations.at(root.Position)
@@ -10034,6 +10129,7 @@ function LoreService.start()
 	for _, part in CollectionService:GetTagged("LorePage") do
 		setupPage(part)
 	end
+	CollectionService:GetInstanceAddedSignal("LorePage"):Connect(setupPage)
 	Players.PlayerRemoving:Connect(function(player)
 		visited[player] = nil
 	end)
@@ -11450,25 +11546,65 @@ end
 
 ------------------------------------------------------------------------------
 
+-- Runs one optional part of the map. If it throws, the error goes to Output
+-- and the map is built without it, so the game still starts.
+local function step(name: string, fn: () -> ())
+	local ok, err = pcall(fn)
+	if not ok then
+		warn(string.format("[MapBuilder] %s failed: %s", name, tostring(err)))
+	end
+end
+
+local function try<T>(name: string, fallback: T, fn: () -> T): T
+	local ok, result = pcall(fn)
+	if not ok then
+		warn(string.format("[MapBuilder] %s failed: %s", name, tostring(result)))
+		return fallback
+	end
+	return result
+end
+
 function MapBuilder.build(): MapInfo
 	local started = os.clock()
 	local map = Workspace:FindFirstChild("Map") or folder("Map", Workspace)
 	local camps = Workspace:FindFirstChild("Camps") or folder("Camps", Workspace)
 
+	-- The ground and the camp are needed for anything to work at all.
 	buildTerrain()
-	Landmarks.shapeTerrain()
+	step("Landmarks.shapeTerrain", Landmarks.shapeTerrain)
 	local spawnPad, lights, radio, mainFire = buildCamp(camps)
-	buildCrashSite(map)
-	buildVillage(map)
-	local treeCount = buildForest(map)
-	buildScatter(map)
-	local generators = buildGenerators(map)
-	local sites = buildSignalSites(map)
-	buildLootCrates(map)
-	local landmarks = Landmarks.build(map)
-	buildLocationMarkers(map)
-	buildBoundary(map)
-	local spots = survivorSpots()
+	-- Everything else is scenery: build what works.
+	step("crash site", function()
+		buildCrashSite(map)
+	end)
+	step("village", function()
+		buildVillage(map)
+	end)
+	local treeCount = try("forest", 0, function()
+		return buildForest(map)
+	end)
+	step("scatter", function()
+		buildScatter(map)
+	end)
+	local generators = try("generators", {}, function()
+		return buildGenerators(map)
+	end)
+	local sites = try("signal sites", {}, function()
+		return buildSignalSites(map)
+	end)
+	step("loot crates", function()
+		buildLootCrates(map)
+	end)
+	local landmarks = try("landmarks", Landmarks.fallbackInfo(), function()
+		return Landmarks.build(map)
+	end)
+	step("location markers", function()
+		buildLocationMarkers(map)
+	end)
+	step("boundary", function()
+		buildBoundary(map)
+	end)
+	local spots = try("survivor spots", {}, survivorSpots)
 
 	print(string.format("[MapBuilder] Built map with %d trees in %.1fs", treeCount, os.clock() - started))
 
@@ -13546,6 +13682,12 @@ function ProgressionService.runStats(player: Player): { [string]: number }
 	return table.clone(runTotals[player.UserId] or {})
 end
 
+-- Is this player's saved profile loaded yet? (Finds made before that can't
+-- be saved, so callers wait.)
+function ProgressionService.isLoaded(player: Player): boolean
+	return DataService.get(player) ~= nil
+end
+
 -- Has this player found `key` before (in any run)?
 function ProgressionService.has(player: Player, key: string): boolean
 	local profile = DataService.get(player)
@@ -14810,6 +14952,7 @@ local V = {
 local mapInfo: MapBuilder.MapInfo
 local notify: RemoteEvent
 local running = false
+local generation = 0 -- bumped by start/stop, so an old loop can't keep going
 local current: Part? = nil
 local rng = Random.new()
 
@@ -15064,11 +15207,13 @@ function VoicesService.start(night: number)
 		return
 	end
 	running = true
+	generation += 1
+	local mine = generation
 	task.spawn(function()
 		task.wait(V.FirstAfter)
-		while running do
+		while running and generation == mine do
 			lure(night)
-			if not running then
+			if not running or generation ~= mine then
 				break
 			end
 			task.wait(rng:NextNumber(V.Every[1], V.Every[2]))
@@ -15078,6 +15223,7 @@ end
 
 function VoicesService.stop()
 	running = false
+	generation += 1
 	local wisp = current
 	if wisp and wisp.Parent then
 		fade(wisp)
@@ -16888,7 +17034,7 @@ local function buildHeli(): Heli
 	piece(h, { name = "Engine", size = Vector3.new(3.6, 1.6, 5), cf = CFrame.new(0, 7.4, 1), color = DARK })
 	piece(h, { name = "Mast", shape = Enum.PartType.Cylinder, size = Vector3.new(1.4, 0.8, 0.8), cf = CFrame.new(0, 8.6, -0.5) * vertical, color = DARK })
 	piece(h, { name = "Hub", shape = Enum.PartType.Cylinder, size = Vector3.new(0.6, 1.8, 1.8), cf = CFrame.new(0, 9.3, -0.5) * vertical, color = DARK })
-	-- The open side door: dark, with someone's arm waving you in.
+	-- The open side doors.
 	piece(h, { name = "Door", size = Vector3.new(0.1, 3.8, 3.6), cf = CFrame.new(3.02, 4, 0.6), color = Color3.fromRGB(8, 8, 8), mat = Enum.Material.SmoothPlastic })
 	piece(h, { name = "Door", size = Vector3.new(0.1, 3.8, 3.6), cf = CFrame.new(-3.02, 4, 0.6), color = Color3.fromRGB(8, 8, 8), mat = Enum.Material.SmoothPlastic })
 	local stripeR = piece(h, { name = "Stripe", size = Vector3.new(0.08, 1, 4.2), cf = CFrame.new(3.04, 5.6, -3.2), color = Color3.fromRGB(150, 30, 30), mat = Enum.Material.SmoothPlastic })
@@ -17243,6 +17389,7 @@ local function showResult(payload: any)
 		BackgroundTransparency = 1,
 		Parent = screen,
 	})
+	UI.autoScale(panel) -- smaller on phones, so it all fits
 	local title = UI.label({
 		Size = UDim2.new(1, 0, 0, 60),
 		Text = if escaped then "RESCUED" else "LEFT BEHIND",
@@ -17314,23 +17461,31 @@ local function showResult(payload: any)
 		Visible = false,
 		Parent = panel,
 	})
+	-- Left behind: back to the lobby, or stay in the forest.
+	-- Rescued: aboard, so the run is over for you: back to the lobby. Without
+	-- a lobby (Studio), Close gives the camera back.
+	local lobbyShown = Workspace:GetAttribute("LobbyAvailable") == true
+	local showStay = not escaped or not lobbyShown
 	local lobby = UI.button({
+		AnchorPoint = if showStay then Vector2.new(0, 0) else Vector2.new(0.5, 0),
+		Position = if showStay then UDim2.fromScale(0, 0) else UDim2.fromScale(0.5, 0),
 		Size = UDim2.fromOffset(210, 40),
 		Text = "Return to lobby",
 		BackgroundColor3 = C.accent,
 		TextColor3 = Color3.new(0, 0, 0),
-		Visible = Workspace:GetAttribute("LobbyAvailable") == true,
+		Visible = lobbyShown,
 		Parent = buttons,
 	})
 	lobby.Activated:Connect(function()
 		Remotes.get("ReturnToLobby"):FireServer()
 	end)
 	local stay = UI.button({
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
+		AnchorPoint = if lobbyShown then Vector2.new(1, 0) else Vector2.new(0.5, 0),
+		Position = if lobbyShown then UDim2.fromScale(1, 0) else UDim2.fromScale(0.5, 0),
 		Size = UDim2.fromOffset(210, 40),
-		Text = if escaped then "Look back at the forest" else "Stay in the forest",
+		Text = if escaped then "Close" else "Stay in the forest",
 		BackgroundColor3 = C.panelLight,
+		Visible = showStay,
 		Parent = buttons,
 	})
 	stay.Activated:Connect(function()
@@ -19123,6 +19278,7 @@ return InventoryClient
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -19159,6 +19315,13 @@ function LoreController.close()
 	task.delay(0.25, function()
 		dim.Visible = false
 	end)
+	-- Prompts come back a moment later, so the key that closed the page
+	-- doesn't pick it straight up again.
+	task.delay(0.4, function()
+		if not dim.Visible then
+			ProximityPromptService.Enabled = true
+		end
+	end)
 end
 
 -- Opens page `id`. `found` / `total` are shown at the bottom when known.
@@ -19172,6 +19335,8 @@ function LoreController.open(id: string, found: number?)
 	footer.Text = string.format("Page %d of %d", page.order, #Lore.list)
 		.. (if found then string.format("   ·   %d found", found) else "")
 	dim.Visible = true
+	-- While reading, E closes the page instead of picking it up again.
+	ProximityPromptService.Enabled = false
 	dim.BackgroundTransparency = 1
 	paper.Position = UDim2.fromScale(0.5, 0.56)
 	paper.Rotation = (math.random() - 0.5) * 3
@@ -19202,8 +19367,9 @@ local function build()
 		Size = UDim2.fromOffset(440, 520),
 		BackgroundColor3 = Color3.fromRGB(226, 214, 184),
 		Parent = dim,
-	}, { UI.corner(4), UI.make("UISizeConstraint", { MaxSize = Vector2.new(440, 520) }) })
-	UI.make("UIAspectRatioConstraint", { AspectRatio = 440 / 520, Parent = paper })
+	}, { UI.corner(4) })
+	-- Smaller on phones, so the whole page fits on the screen.
+	UI.autoScale(paper)
 	UI.make("UIStroke", { Color = Color3.fromRGB(150, 130, 100), Thickness = 2, Parent = paper })
 	-- Stains, so it looks handled.
 	for i = 1, 3 do
@@ -19267,9 +19433,12 @@ local function build()
 	})
 	close.Activated:Connect(LoreController.close)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if dim.Visible and (input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB) then
+		if not dim.Visible then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB then
 			LoreController.close()
-		elseif dim.Visible and not processed and input.KeyCode == Enum.KeyCode.E then
+		elseif input.KeyCode == Enum.KeyCode.E and not (processed and UserInputService:GetFocusedTextBox()) then
 			LoreController.close()
 		end
 	end)
@@ -21357,7 +21526,7 @@ local function lightsOut()
 		rustleBehind() -- nothing to switch off; something moves instead
 		return
 	end
-	Audio.play("FlashlightClick")
+	Audio.play("Flashlight")
 	MonsterController.blackout(1.6)
 	task.wait(1.0)
 	if math.random() < 0.6 then
@@ -23913,7 +24082,7 @@ local EndingController = require(Controllers.EndingController)
 local GuideController = require(Controllers.GuideController)
 local AnimalController = require(Controllers.AnimalController)
 
-local all = {
+local all: { any } = {
 	AtmosphereController,
 	HUDController,
 	InputController,
@@ -23938,11 +24107,53 @@ local all = {
 	AnimalController,
 }
 
-for _, controller in all do
-	controller.init()
+local names: { [any]: string } = {}
+for i, name in {
+	"AtmosphereController",
+	"HUDController",
+	"InputController",
+	"InventoryClient",
+	"MonsterController",
+	"GatherController",
+	"BuildController",
+	"BackpackController",
+	"TeammateController",
+	"SocialController",
+	"ProgressionController",
+	"FxController",
+	"SoundscapeController",
+	"FeedbackController",
+	"SettingsController",
+	"ShopController",
+	"PoseController",
+	"ScareController",
+	"LoreController",
+	"EndingController",
+	"GuideController",
+	"AnimalController",
+} do
+	names[all[i]] = name
 end
+
+-- Each controller on its own: if one throws, it is reported in Output and the
+-- others (the HUD, the camera, the controls) still work.
+local ready: { any } = {}
 for _, controller in all do
-	controller.start()
+	local ok, err = pcall(controller.init)
+	if ok then
+		table.insert(ready, controller)
+	else
+		warn(string.format("[99 Nights] %s.init failed: %s", names[controller], tostring(err)))
+	end
+end
+for _, controller in ready do
+	-- Started in its own thread, so one that waits can't hold up the rest.
+	task.spawn(function()
+		local ok, err = pcall(controller.start)
+		if not ok then
+			warn(string.format("[99 Nights] %s.start failed: %s", names[controller], tostring(err)))
+		end
+	end)
 end
 ]]></string>
           </Properties>
@@ -24874,8 +25085,10 @@ function UI.button(props: { [string]: any }): TextButton
 	return button
 end
 
--- Scales a ScreenGui to the viewport (phones get a smaller, still-legible
--- UI), times the player's own UI scale setting.
+-- Scales a ScreenGui (or one window inside it) to the viewport (phones get
+-- a smaller, still-legible UI), times the player's own UI scale setting.
+-- Put it on the window, not the ScreenGui, when the ScreenGui also has a
+-- full-screen backdrop that must keep covering the screen.
 local userScale = 1
 local scaled: { UIScale } = {}
 
@@ -24887,7 +25100,7 @@ local function rescale(scale: UIScale)
 	end
 end
 
-function UI.autoScale(gui: ScreenGui)
+function UI.autoScale(gui: Instance)
 	local scale = UI.make("UIScale", { Parent = gui }) :: UIScale
 	table.insert(scaled, scale)
 	rescale(scale)

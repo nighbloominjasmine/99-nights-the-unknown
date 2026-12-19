@@ -96,6 +96,32 @@ local function groundAt(x: number, z: number): (number?, boolean)
 	return hit.Position.Y, hit.Material == Enum.Material.Water
 end
 
+-- Trees, rocks, walls and camp structures block them (terrain slopes are
+-- checked separately in move()).
+local obstacleParams = RaycastParams.new()
+obstacleParams.FilterType = Enum.RaycastFilterType.Exclude
+local EYE_HEIGHT = { Deer = 1.8, Hare = 0.5 }
+
+local function refreshObstacleFilter()
+	local ignore: { Instance } = { folder, Workspace.Terrain }
+	local monsters = Workspace:FindFirstChild("Monsters")
+	if monsters then
+		table.insert(ignore, monsters)
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignore, player.Character)
+		end
+	end
+	obstacleParams.FilterDescendantsInstances = ignore
+end
+
+local function blocked(a: Animal, dir: Vector3, distance: number): boolean
+	local origin = a.pos + Vector3.new(0, EYE_HEIGHT[a.kind.id] or 1, 0)
+	local hit = Workspace:Raycast(origin, dir * distance, obstacleParams)
+	return hit ~= nil and hit.Instance.CanCollide
+end
+
 local function count(): number
 	local n = 0
 	for _, a in animals do
@@ -211,6 +237,9 @@ local function move(a: Animal, dir: Vector3, speed: number): boolean
 	if math.abs(nx) > 490 or math.abs(nz) > 490 then
 		return false
 	end
+	if blocked(a, dir, speed * TICK + a.kind.radius + 0.5) then
+		return false
+	end
 	local y, water = groundAt(nx, nz)
 	if not y or water or math.abs(y - a.pos.Y) > speed * TICK * 2.5 + 1 then
 		return false
@@ -223,8 +252,12 @@ local function move(a: Animal, dir: Vector3, speed: number): boolean
 	return true
 end
 
+local VEER = { math.rad(45), math.rad(-45), math.rad(90), math.rad(-90), math.rad(135), math.rad(-135) }
+local CAMP_KEEP_OUT = 70 -- they don't wander into camp
+
 local function step()
 	local now = os.clock()
+	refreshObstacleFilter()
 	for _, a in animals do
 		if a.dead then
 			continue
@@ -251,8 +284,13 @@ local function step()
 							dir = (dir + Vector3.new(-dir.Z, 0, dir.X) * zig).Unit
 						end
 						if not move(a, dir, a.kind.fleeSpeed) then
-							-- Cornered by a slope or water: veer.
-							move(a, Vector3.new(-dir.Z, 0, dir.X), a.kind.fleeSpeed)
+							-- Cornered by a tree, a slope or water: veer round it.
+							for _, angle in VEER do
+								local veer = CFrame.Angles(0, angle, 0):VectorToWorldSpace(dir)
+								if move(a, veer, a.kind.fleeSpeed) then
+									break
+								end
+							end
 						end
 					end
 				end
@@ -273,7 +311,15 @@ local function step()
 			if now > a.untilT then
 				local angle = rng:NextNumber(0, math.pi * 2)
 				local r = rng:NextNumber(8, 25)
-				a.goal = a.pos + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+				local goal = a.pos + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+				local fromCamp = flat(goal - mapInfo.campCenter)
+				if fromCamp.Magnitude < CAMP_KEEP_OUT then
+					-- Too close to the fire: wander off the other way.
+					local out = flat(a.pos - mapInfo.campCenter)
+					out = if out.Magnitude > 0.1 then out.Unit else Vector3.new(1, 0, 0)
+					goal = a.pos + out * r
+				end
+				a.goal = goal
 				a.untilT = now + 10
 				setState(a, "Walk")
 			end

@@ -114,7 +114,9 @@ local function light(parent: BasePart, color: Color3, range: number, brightness:
 	l.Color = color
 	l.Range = range
 	l.Brightness = brightness
-	l.Shadows = true
+	-- Only the big lights cast shadows: dozens of small shadow-casting lights
+	-- cost a lot of frame time on phones and hardly show.
+	l.Shadows = range >= 14
 	l.Parent = parent
 	if flicker then
 		CollectionService:AddTag(l, "Flicker")
@@ -1045,22 +1047,48 @@ end
 
 ------------------------------------------------------------------------------
 
+-- Where the ending and the Heart point to if the real build failed: the
+-- middle of each place, on the ground.
+function Landmarks.fallbackInfo(): Info
+	local base = Locations.byId.MilitaryBase.pos
+	local heart = Locations.byId.Heart.pos
+	return {
+		helipad = Vector3.new(base.X, groundY(base.X, base.Z) + 1, base.Z),
+		heart = Vector3.new(heart.X, groundY(heart.X, heart.Z) + 6, heart.Z),
+	}
+end
+
+-- Each place is built on its own: if one throws, the error goes to Output
+-- and the others are still built.
+local function safely(name: string, fn: (Instance) -> any, parent: Instance): any
+	local ok, result = pcall(fn, parent)
+	if not ok then
+		warn(string.format("[Landmarks] %s failed: %s", name, tostring(result)))
+		return nil
+	end
+	return result
+end
+
 function Landmarks.build(parent: Instance): Info
 	local f = folder(parent, "Landmarks")
-	buildFacility(f)
+	local fallback = Landmarks.fallbackInfo()
+	safely("Research Facility", buildFacility, f)
 	task.wait()
-	local helipad = buildMilitaryBase(f)
+	local helipad = safely("Military Base", buildMilitaryBase, f)
 	task.wait()
-	buildRuins(f)
-	buildTunnels(f)
+	safely("Ancient Ruins", buildRuins, f)
+	safely("Underground Tunnels", buildTunnels, f)
 	task.wait()
-	buildCaves(f)
-	buildTerritory(f)
+	safely("Hidden Caves", buildCaves, f)
+	safely("Monster Territory", buildTerritory, f)
 	task.wait()
-	local heart = buildHeart(f)
-	buildDock(f)
-	olderPages(f)
-	return { helipad = helipad, heart = heart }
+	local heart = safely("Heart of the Forest", buildHeart, f)
+	safely("Lake dock", buildDock, f)
+	safely("older pages", olderPages, f)
+	return {
+		helipad = if typeof(helipad) == "Vector3" then helipad else fallback.helipad,
+		heart = if typeof(heart) == "Vector3" then heart else fallback.heart,
+	}
 end
 
 return Landmarks

@@ -249,7 +249,7 @@ local function lightsOut()
 		rustleBehind() -- nothing to switch off; something moves instead
 		return
 	end
-	Audio.play("FlashlightClick")
+	Audio.play("Flashlight")
 	MonsterController.blackout(1.6)
 	task.wait(1.0)
 	if math.random() < 0.6 then

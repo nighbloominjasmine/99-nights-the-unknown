@@ -9,6 +9,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -45,6 +46,13 @@ function LoreController.close()
 	task.delay(0.25, function()
 		dim.Visible = false
 	end)
+	-- Prompts come back a moment later, so the key that closed the page
+	-- doesn't pick it straight up again.
+	task.delay(0.4, function()
+		if not dim.Visible then
+			ProximityPromptService.Enabled = true
+		end
+	end)
 end
 
 -- Opens page `id`. `found` / `total` are shown at the bottom when known.
@@ -58,6 +66,8 @@ function LoreController.open(id: string, found: number?)
 	footer.Text = string.format("Page %d of %d", page.order, #Lore.list)
 		.. (if found then string.format("   ·   %d found", found) else "")
 	dim.Visible = true
+	-- While reading, E closes the page instead of picking it up again.
+	ProximityPromptService.Enabled = false
 	dim.BackgroundTransparency = 1
 	paper.Position = UDim2.fromScale(0.5, 0.56)
 	paper.Rotation = (math.random() - 0.5) * 3
@@ -88,8 +98,9 @@ local function build()
 		Size = UDim2.fromOffset(440, 520),
 		BackgroundColor3 = Color3.fromRGB(226, 214, 184),
 		Parent = dim,
-	}, { UI.corner(4), UI.make("UISizeConstraint", { MaxSize = Vector2.new(440, 520) }) })
-	UI.make("UIAspectRatioConstraint", { AspectRatio = 440 / 520, Parent = paper })
+	}, { UI.corner(4) })
+	-- Smaller on phones, so the whole page fits on the screen.
+	UI.autoScale(paper)
 	UI.make("UIStroke", { Color = Color3.fromRGB(150, 130, 100), Thickness = 2, Parent = paper })
 	-- Stains, so it looks handled.
 	for i = 1, 3 do
@@ -153,9 +164,12 @@ local function build()
 	})
 	close.Activated:Connect(LoreController.close)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if dim.Visible and (input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB) then
+		if not dim.Visible then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB then
 			LoreController.close()
-		elseif dim.Visible and not processed and input.KeyCode == Enum.KeyCode.E then
+		elseif input.KeyCode == Enum.KeyCode.E and not (processed and UserInputService:GetFocusedTextBox()) then
 			LoreController.close()
 		end
 	end)

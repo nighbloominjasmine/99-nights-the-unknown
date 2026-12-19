@@ -99,6 +99,8 @@ During a Play test, select **Workspace** in the *server* view and set these attr
 
 The Debug attributes only work in Studio; live servers ignore them.
 
+**If something breaks:** every part of the game starts on its own. If one of them throws an error, the rest still loads (you still get your character instead of a black screen), and the Output shows a line like `[99 Nights] AnimalService.start failed: ...` or `[MapBuilder] landmarks failed: ...`, then `Server ready, but these parts failed: ...`. Copy those red/orange lines: they name exactly what to fix.
+
 **What to check by hand**
 
 - **Stage 1:**
@@ -197,6 +199,12 @@ The Debug attributes only work in Studio; live servers ignore them.
   - every client → server remote is connected exactly once, through `Guard.connect`
   - no server code uses `OnServerEvent` directly
   - no RemoteFunction exists anywhere
+
+- **Name audit** (`tools/audit-names.py`): a name written as text in the code has to point at something real, or the build fails. A typo there passes the type check and only shows up in game (a sound that never plays):
+  - every `Audio.play` / `Audio.loop` cue exists in `Shared/SoundCues`
+  - every `Fx.emit` effect has a handler in `FxController`
+  - every item given, counted or taken exists in `Shared/Items`
+  - every stat an achievement or mission counts is actually counted by some code
 
 - **NightPlanner.spec:** plays 2,000 full 99-night runs and checks the event system's rules, including that an event the game marks ineligible (Missing Survivor with nobody in camp) is never picked at random. All 2,000 runs come out different.
 - **TimeUtil.spec:** the sky clock never jumps and wraps correctly from night into dawn.
@@ -777,6 +785,7 @@ Beam colours change only the colour, never brightness or range.
 - the shop's fairness rules and exactly-once receipt granting (`Shop.spec`)
 - the movement checks and strike scores, including what must not be flagged (`Security.spec`)
 - the remote audit (every client remote guarded, once), across both places
+- the name audit (sound cues, effects, items and stats named in the code all exist)
 - the lobby's truck rules (`Queue.spec`)
 - which tool is in hand and the swing pose maths (`Held.spec`), and truck crews joining one party (`Party.spec`)
 - the balance promises (`Balance.spec`) and the per-tick logic cost (`Bench.spec`)

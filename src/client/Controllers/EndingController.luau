@@ -133,7 +133,7 @@ local function buildHeli(): Heli
 	piece(h, { name = "Engine", size = Vector3.new(3.6, 1.6, 5), cf = CFrame.new(0, 7.4, 1), color = DARK })
 	piece(h, { name = "Mast", shape = Enum.PartType.Cylinder, size = Vector3.new(1.4, 0.8, 0.8), cf = CFrame.new(0, 8.6, -0.5) * vertical, color = DARK })
 	piece(h, { name = "Hub", shape = Enum.PartType.Cylinder, size = Vector3.new(0.6, 1.8, 1.8), cf = CFrame.new(0, 9.3, -0.5) * vertical, color = DARK })
-	-- The open side door: dark, with someone's arm waving you in.
+	-- The open side doors.
 	piece(h, { name = "Door", size = Vector3.new(0.1, 3.8, 3.6), cf = CFrame.new(3.02, 4, 0.6), color = Color3.fromRGB(8, 8, 8), mat = Enum.Material.SmoothPlastic })
 	piece(h, { name = "Door", size = Vector3.new(0.1, 3.8, 3.6), cf = CFrame.new(-3.02, 4, 0.6), color = Color3.fromRGB(8, 8, 8), mat = Enum.Material.SmoothPlastic })
 	local stripeR = piece(h, { name = "Stripe", size = Vector3.new(0.08, 1, 4.2), cf = CFrame.new(3.04, 5.6, -3.2), color = Color3.fromRGB(150, 30, 30), mat = Enum.Material.SmoothPlastic })
@@ -488,6 +488,7 @@ local function showResult(payload: any)
 		BackgroundTransparency = 1,
 		Parent = screen,
 	})
+	UI.autoScale(panel) -- smaller on phones, so it all fits
 	local title = UI.label({
 		Size = UDim2.new(1, 0, 0, 60),
 		Text = if escaped then "RESCUED" else "LEFT BEHIND",
@@ -559,23 +560,31 @@ local function showResult(payload: any)
 		Visible = false,
 		Parent = panel,
 	})
+	-- Left behind: back to the lobby, or stay in the forest.
+	-- Rescued: aboard, so the run is over for you: back to the lobby. Without
+	-- a lobby (Studio), Close gives the camera back.
+	local lobbyShown = Workspace:GetAttribute("LobbyAvailable") == true
+	local showStay = not escaped or not lobbyShown
 	local lobby = UI.button({
+		AnchorPoint = if showStay then Vector2.new(0, 0) else Vector2.new(0.5, 0),
+		Position = if showStay then UDim2.fromScale(0, 0) else UDim2.fromScale(0.5, 0),
 		Size = UDim2.fromOffset(210, 40),
 		Text = "Return to lobby",
 		BackgroundColor3 = C.accent,
 		TextColor3 = Color3.new(0, 0, 0),
-		Visible = Workspace:GetAttribute("LobbyAvailable") == true,
+		Visible = lobbyShown,
 		Parent = buttons,
 	})
 	lobby.Activated:Connect(function()
 		Remotes.get("ReturnToLobby"):FireServer()
 	end)
 	local stay = UI.button({
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
+		AnchorPoint = if lobbyShown then Vector2.new(1, 0) else Vector2.new(0.5, 0),
+		Position = if lobbyShown then UDim2.fromScale(1, 0) else UDim2.fromScale(0.5, 0),
 		Size = UDim2.fromOffset(210, 40),
-		Text = if escaped then "Look back at the forest" else "Stay in the forest",
+		Text = if escaped then "Close" else "Stay in the forest",
 		BackgroundColor3 = C.panelLight,
+		Visible = showStay,
 		Parent = buttons,
 	})
 	stay.Activated:Connect(function()
